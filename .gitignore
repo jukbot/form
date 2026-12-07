@@ -1,0 +1,36 @@
+# Gradle & Build outputs
+.gradle/
+.kotlin/
+build/
+*/build/
+.cxx/
+*/.cxx/
+
+# Android Studio / IntelliJ IDE
+.idea/
+*.iml
+local.properties
+captures/
+*.hprof
+
+# Built binaries & packages
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Signing keys & secrets (NEVER commit)
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+.env
+.env.*
+
+# Local generated reports / OS noise
+.archify/
+.DS_Store
+**/.DS_Store
+*.log

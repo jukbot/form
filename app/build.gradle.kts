@@ -1,0 +1,134 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+android {
+    namespace = "app.form"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "app.form.kiosk"
+        minSdk = 30
+        targetSdk = 35
+        versionCode = 2
+        versionName = "0.2.0"
+
+        buildConfigField("long", "BUILD_TIME_MS", "${System.currentTimeMillis()}L")
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+        resourceConfigurations += listOf("en", "th")
+    }
+
+    signingConfigs {
+        val storePath = (project.findProperty("FORM_RELEASE_STORE_FILE") as String?)
+            ?: System.getenv("FORM_RELEASE_STORE_FILE")
+        if (!storePath.isNullOrBlank() && file(storePath).exists()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = (project.findProperty("FORM_RELEASE_STORE_PASSWORD") as String?)
+                    ?: System.getenv("FORM_RELEASE_STORE_PASSWORD") ?: ""
+                keyAlias = (project.findProperty("FORM_RELEASE_KEY_ALIAS") as String?)
+                    ?: System.getenv("FORM_RELEASE_KEY_ALIAS") ?: ""
+                keyPassword = (project.findProperty("FORM_RELEASE_KEY_PASSWORD") as String?)
+                    ?: System.getenv("FORM_RELEASE_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            val releaseSigning = signingConfigs.findByName("release")
+            val allowDebugFallback = (project.findProperty("allowDebugReleaseSigning") as String?)
+                ?.equals("true", ignoreCase = true) == true
+            val buildingRelease = gradle.startParameter.taskNames.any {
+                it.contains("Release", ignoreCase = true)
+            }
+            if (releaseSigning == null && buildingRelease && !allowDebugFallback) {
+                throw GradleException(
+                    "Release signing config is missing. Set FORM_RELEASE_STORE_FILE/PASSWORD/KEY_ALIAS/KEY_PASSWORD " +
+                        "(or pass -PallowDebugReleaseSigning=true for local unsigned verification).",
+                )
+            }
+            signingConfig = releaseSigning ?: signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+        }
+    }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/versions/**",
+                "DebugProbesKt.bin",
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    composeCompiler {
+        stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.useJUnitPlatform()
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation(project(":core-model"))
+    implementation(project(":core-hal"))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.serialization.json)
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.sqlcipher.android)
+    implementation(libs.androidx.sqlite)
+    implementation(libs.zip4j)
+
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.material3)
+
+    testImplementation(libs.junit.jupiter.api)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testRuntimeOnly(libs.junit.jupiter.engine)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.11.4")
+}

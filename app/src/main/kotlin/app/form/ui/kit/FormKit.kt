@@ -1,0 +1,630 @@
+package app.form.ui.kit
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.form.audio.LocalFormSound
+import app.form.theme.FormColors
+import app.form.theme.FormNumericTypography
+
+enum class MetricStatus {
+    NORMAL,
+    HIGH,
+    LOW,
+    NA,
+}
+
+enum class KeypadMode {
+    PHONE,
+    PIN,
+    IME,
+}
+
+/**
+ * Tactile Neo-Brutalist primary CTA with zero blurred shadow cost (uses solid drawBehind offset).
+ */
+@Composable
+fun FormPrimaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
+    enabled: Boolean = true,
+    loading: Boolean = false,
+    minHeight: Dp = 80.dp,
+) {
+    val sound = LocalFormSound.current
+    val reduceMotion = rememberReducedMotion()
+    val interactive = enabled && !loading
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressProgress by animateFloatAsState(
+        targetValue = if (pressed && interactive) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+        label = "primary_btn_press",
+    )
+    val shape = RoundedCornerShape(24.dp)
+    val shadowModifier = if (interactive) {
+        modifier
+            .padding(bottom = 3.dp)
+            .drawBehind {
+                val radius = 24.dp.toPx()
+                drawRoundRect(
+                    color = FormColors.CharcoalInk,
+                    topLeft = Offset(0f, 3.dp.toPx()),
+                    size = size,
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+            }
+            .graphicsLayer {
+                translationY = 2.5.dp.toPx() * pressProgress
+            }
+    } else {
+        modifier.padding(bottom = 3.dp)
+    }
+
+    Button(
+        onClick = {
+            sound.playButtonTap()
+            onClick()
+        },
+        enabled = interactive,
+        interactionSource = interactionSource,
+        modifier = shadowModifier
+            .fillMaxWidth()
+            .height(minHeight),
+        shape = shape,
+        border = BorderStroke(
+            width = 2.dp,
+            color = if (interactive || loading) FormColors.CharcoalInk else FormColors.DisabledBorder,
+        ),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = FormColors.YellowPrimary,
+            contentColor = FormColors.CharcoalInk,
+            disabledContainerColor = if (loading) FormColors.YellowSoft else FormColors.DisabledBg,
+            disabledContentColor = if (loading) FormColors.CharcoalInk else FormColors.InkMuted,
+        ),
+        elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 3.dp,
+                color = FormColors.CharcoalInk,
+            )
+            Spacer(Modifier.width(10.dp))
+        } else if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(10.dp))
+        }
+        Text(
+            text = text,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (!loading && trailingIcon != null) {
+            Spacer(Modifier.width(10.dp))
+            Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(30.dp))
+        }
+    }
+}
+
+@Composable
+fun FormSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    dashedBorder: Boolean = false,
+    darkArmed: Boolean = false,
+    minHeight: Dp = 64.dp,
+) {
+    val sound = LocalFormSound.current
+    val reduceMotion = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.97f else 1f,
+        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+        label = "secondary_btn_press",
+    )
+    val shape = RoundedCornerShape(22.dp)
+    val bgColor = if (darkArmed) FormColors.CharcoalInk else FormColors.SurfaceWhite
+    val fgColor = if (darkArmed) FormColors.SurfaceWhite else FormColors.CharcoalInk
+    val borderMod = if (dashedBorder && !darkArmed) {
+        modifier.drawDashedRoundBorder(22.dp, FormColors.CharcoalInk, 2.dp)
+    } else {
+        modifier
+    }
+
+    OutlinedButton(
+        onClick = {
+            sound.playButtonTap()
+            onClick()
+        },
+        enabled = enabled,
+        interactionSource = interactionSource,
+        modifier = borderMod
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .height(minHeight),
+        shape = shape,
+        border = if (dashedBorder && !darkArmed) null else BorderStroke(2.dp, FormColors.CharcoalInk),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = bgColor,
+            contentColor = fgColor,
+            disabledContainerColor = FormColors.SurfaceWhite.copy(alpha = 0.6f),
+            disabledContentColor = FormColors.InkMuted,
+        ),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun FormSurfaceCard(
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = FormColors.SurfaceWhite,
+    cornerRadius: Dp = 24.dp,
+    padding: PaddingValues = PaddingValues(18.dp),
+    borderStroke: BorderStroke? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(cornerRadius),
+        color = backgroundColor,
+        border = borderStroke,
+        shadowElevation = 0.dp,
+    ) {
+        Column(
+            modifier = Modifier.padding(padding),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun FormWarningBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector = FormIcons.Info,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(FormColors.SurfaceWhite)
+            .drawDashedRoundBorder(14.dp, FormColors.CharcoalInk, 2.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(22.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = FormColors.CharcoalInk)
+    }
+}
+
+@Composable
+fun FormCautionBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(FormColors.SurfaceWhite)
+            .border(2.5.dp, FormColors.CharcoalInk, RoundedCornerShape(18.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(FormIcons.Warning, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(26.dp))
+        Text(
+            text = text,
+            fontSize = 15.sp,
+            lineHeight = 21.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = FormColors.CharcoalInk,
+        )
+    }
+}
+
+@Composable
+fun FormVoiceCaptionBar(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(FormColors.CreamSoft)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(FormIcons.VolumeUp, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(24.dp))
+        Text(text, fontSize = 16.sp, lineHeight = 22.sp, color = FormColors.InkSecondary)
+    }
+}
+
+/**
+ * Accessible status pill that stays distinguishable even without color (border style + prefix symbol).
+ */
+@Composable
+fun FormStatusPill(
+    label: String,
+    status: MetricStatus,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(999.dp)
+    val bg = if (status == MetricStatus.HIGH) FormColors.CharcoalInk else FormColors.SurfaceWhite
+    val fg = when (status) {
+        MetricStatus.HIGH -> FormColors.SurfaceWhite
+        MetricStatus.NA -> FormColors.InkMuted
+        else -> FormColors.CharcoalInk
+    }
+    val borderColor = if (status == MetricStatus.NA) FormColors.DisabledBorder else FormColors.CharcoalInk
+    val shapeMod = modifier
+        .clip(shape)
+        .background(bg)
+    val borderedMod = when (status) {
+        MetricStatus.LOW -> shapeMod.drawDashedRoundBorder(20.dp, borderColor, 2.dp)
+        MetricStatus.HIGH -> shapeMod
+        else -> shapeMod.border(2.dp, borderColor, shape)
+    }
+
+    Box(
+        modifier = borderedMod
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun FormSegmentedControl(
+    options: List<Pair<String, ImageVector?>>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    containerColor: Color = FormColors.SurfaceWhite,
+) {
+    val sound = LocalFormSound.current
+    val reduceMotion = rememberReducedMotion()
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(containerColor)
+            .padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        options.forEachIndexed { idx, (label, icon) ->
+            val selected = idx == selectedIndex
+            val interactionSource = remember { MutableInteractionSource() }
+            val pressed by interactionSource.collectIsPressedAsState()
+            val pressScale by animateFloatAsState(
+                targetValue = if (pressed) 0.96f else 1f,
+                animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+                label = "segment_press_$idx",
+            )
+            val bg = if (selected) FormColors.YellowPrimary else Color.Transparent
+            val innerShape = RoundedCornerShape(14.dp)
+            val borderMod = if (selected) {
+                Modifier.border(2.dp, FormColors.CharcoalInk, innerShape)
+            } else {
+                Modifier
+            }
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                    .clip(innerShape)
+                    .background(bg)
+                    .then(borderMod)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = LocalIndication.current,
+                        role = Role.Tab,
+                    ) {
+                        sound.playButtonTap()
+                        onSelect(idx)
+                    }
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (icon != null) {
+                    Icon(icon, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text(
+                    text = label,
+                    fontSize = 16.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                    color = FormColors.CharcoalInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FormNumericKeypad(
+    mode: KeypadMode,
+    onDigit: (Char) -> Unit,
+    onBackspace: () -> Unit,
+    modifier: Modifier = Modifier,
+    onClearOrConfirm: () -> Unit = {},
+    clearLabel: String = "ล้าง",
+    backspaceActive: Boolean = false,
+) {
+    val sound = LocalFormSound.current
+    val reduceMotion = rememberReducedMotion()
+    val rows = listOf(
+        listOf("1", "2", "3"),
+        listOf("4", "5", "6"),
+        listOf("7", "8", "9"),
+        listOf("FN", "0", "DEL"),
+    )
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        rows.forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                row.forEach { key ->
+                    if (key == "FN" && mode == KeypadMode.PHONE) {
+                        // Phone keypad leaves bottom-left intentionally blank so users cannot accidentally clear 10 digits.
+                        Spacer(Modifier.weight(1f).height(68.dp))
+                    } else {
+                        val isDel = key == "DEL"
+                        val isFn = key == "FN"
+                        val highlightDel = isDel && (mode == KeypadMode.IME || backspaceActive)
+                        val baseBg = when {
+                            highlightDel -> FormColors.YellowPrimary
+                            isDel -> FormColors.YellowSoft
+                            isFn && mode == KeypadMode.IME -> FormColors.ImeTrayBg
+                            isFn -> FormColors.YellowSoft
+                            else -> FormColors.SurfaceWhite
+                        }
+                        val keyInteraction = remember { MutableInteractionSource() }
+                        val keyPressed by keyInteraction.collectIsPressedAsState()
+                        val keyPressProgress by animateFloatAsState(
+                            targetValue = if (keyPressed) 1f else 0f,
+                            animationSpec = if (reduceMotion) snap() else tween(100, easing = FormMotion.EaseOutStrong),
+                            label = "keypad_press_$key",
+                        )
+                        val bg = if (keyPressed) FormColors.YellowSoft else baseBg
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(68.dp)
+                                .drawBehind {
+                                    val r = 18.dp.toPx()
+                                    val shadowCol = if (highlightDel) FormColors.CharcoalInk else FormColors.KeyShadow
+                                    drawRoundRect(
+                                        color = shadowCol,
+                                        topLeft = Offset(0f, 3.dp.toPx()),
+                                        size = size,
+                                        cornerRadius = CornerRadius(r, r),
+                                    )
+                                }
+                                .graphicsLayer {
+                                    translationY = 2.dp.toPx() * keyPressProgress
+                                }
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(bg)
+                                .clickable(
+                                    interactionSource = keyInteraction,
+                                    indication = LocalIndication.current,
+                                ) {
+                                    sound.playButtonTap()
+                                    when {
+                                        isDel && mode == KeypadMode.IME -> onClearOrConfirm()
+                                        isDel -> onBackspace()
+                                        isFn && mode == KeypadMode.IME -> onBackspace()
+                                        isFn -> onClearOrConfirm()
+                                        else -> onDigit(key[0])
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            when {
+                                (isDel && mode != KeypadMode.IME) || (isFn && mode == KeypadMode.IME) ->
+                                    Icon(FormIcons.Backspace, contentDescription = "Delete", tint = FormColors.CharcoalInk, modifier = Modifier.size(28.dp))
+                                isDel && mode == KeypadMode.IME ->
+                                    Icon(FormIcons.Check, contentDescription = "Confirm", tint = FormColors.CharcoalInk, modifier = Modifier.size(30.dp))
+                                isFn ->
+                                    Text(clearLabel, fontSize = 19.sp, fontWeight = FontWeight.Bold, color = FormColors.CharcoalInk)
+                                else ->
+                                    Text(key, style = FormNumericTypography.keypadDigit, color = FormColors.CharcoalInk)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FormToggleSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sound = LocalFormSound.current
+    val reduceMotion = rememberReducedMotion()
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) FormColors.YellowPrimary else FormColors.SurfaceWhite,
+        animationSpec = if (reduceMotion) snap() else tween(150),
+        label = "switch_track_color",
+    )
+    val thumbProgress by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong),
+        label = "switch_thumb_pos",
+    )
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 62.dp, minHeight = 52.dp)
+            .clickable(role = Role.Switch) {
+                sound.playButtonTap()
+                onCheckedChange(!checked)
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 62.dp, height = 36.dp)
+                .clip(CircleShape)
+                .background(trackColor)
+                .border(2.dp, FormColors.CharcoalInk, CircleShape)
+                .padding(start = 4.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationX = thumbProgress * 28.dp.toPx()
+                    }
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(FormColors.CharcoalInk),
+            )
+        }
+    }
+}
+
+@Composable
+fun formOutlinedFieldColors(): TextFieldColors {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val border = MaterialTheme.colorScheme.outlineVariant
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = ink,
+        unfocusedTextColor = ink,
+        focusedLabelColor = ink,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedBorderColor = ink,
+        unfocusedBorderColor = border,
+        cursorColor = ink,
+    )
+}
+
+private val DASH_BORDER_EFFECT = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+
+fun Modifier.drawDashedRoundBorder(
+    cornerRadius: Dp,
+    color: Color,
+    strokeWidth: Dp,
+): Modifier = drawWithContent {
+    drawContent()
+    val px = strokeWidth.toPx()
+    val inset = px / 2f
+    val rad = (cornerRadius.toPx() - inset).coerceAtLeast(0f)
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(inset, inset),
+        size = Size((size.width - px).coerceAtLeast(0f), (size.height - px).coerceAtLeast(0f)),
+        style = Stroke(
+            width = px,
+            pathEffect = DASH_BORDER_EFFECT,
+        ),
+        cornerRadius = CornerRadius(rad, rad),
+    )
+}
