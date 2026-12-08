@@ -241,22 +241,6 @@ class MainActivity : ComponentActivity() {
             scope = lifecycleScope,
             sound = container.soundManager,
             buildTimeMs = BuildConfig.BUILD_TIME_MS,
-            cachedFirmwareProvider = { container.biaDevice.cachedFirmwareVersion },
-            onPreviewVolume = { pct -> container.music.setVolume(pct / 100f) },
-            onTestAudioPulse = { _ ->
-                val cur = container.settingsStore.load()
-                container.music.setVolume(cur.audioVolumePct / 100f)
-                if (cur.bgmEnabled) {
-                    container.music.setChannelActive("admin_test", true)
-                    try {
-                        delay(1_400L)
-                    } finally {
-                        container.music.setChannelActive("admin_test", false)
-                    }
-                }
-            },
-            onForcePowerTier = { tier, reason -> powerController.forceTier(tier, reason) },
-            onWakeDisplay = { reason -> powerController.onUserActivity(reason) },
         )
 
         ContextCompat.registerReceiver(
@@ -338,6 +322,21 @@ class MainActivity : ComponentActivity() {
                     onOpenHardwareHarness = { surface = AppSurface.HARNESS },
                     onExitToKiosk = { surface = AppSurface.KIOSK },
                     onExitToAndroid = { exitToAndroidCleanly() },
+                    onPreviewAudioVolume = { pct -> container.music.setVolume(pct / 100f) },
+                    onTestAudioPulse = { _ ->
+                        val cur = container.settingsStore.load()
+                        container.music.setVolume(cur.audioVolumePct / 100f)
+                        if (cur.bgmEnabled) {
+                            container.music.setChannelActive("admin_test", true)
+                            try {
+                                delay(1_400L)
+                            } finally {
+                                container.music.setChannelActive("admin_test", false)
+                            }
+                        }
+                    },
+                    onForcePowerTier = { tier, reason -> powerController.forceTier(tier, reason) },
+                    onWakeDisplay = { reason -> powerController.onUserActivity(reason) },
                 )
             }
 
@@ -598,15 +597,6 @@ class MainActivity : ComponentActivity() {
             flags,
         )
         usbManager.requestPermission(device, pi)
-    }
-
-    private suspend fun checkClockSanity(): Boolean {
-        val latestScanMs = runCatching { container.repository.getLatestScanEpochMs() }.getOrNull()
-        return ScanHistoryRules.isClockSuspicious(
-            nowEpochMs = System.currentTimeMillis(),
-            buildTimeMs = BuildConfig.BUILD_TIME_MS,
-            latestScanEpochMs = latestScanMs,
-        )
     }
 
     private suspend fun switchToFormAndClaimPorts(): String {

@@ -6,6 +6,7 @@ import app.form.model.CanonicalScan
 import app.form.model.PhoneNormalizer
 import app.form.model.ScanRepository
 import app.form.model.UserProfile
+import app.form.power.PowerTier
 import app.form.ui.kit.FormIcons
 
 enum class AdminTab(
@@ -25,7 +26,8 @@ enum class AdminTab(
 
 /**
  * OS/Activity-level intents only (SAF pickers, USB permission dialog, Android Settings,
- * LEKA app launch, navigation). All business & hardware operations live in [app.form.admin.AdminController].
+ * LEKA app launch, navigation, host audio preview, and display power tier actions).
+ * All business & hardware operations live in [app.form.admin.AdminController].
  */
 data class AdminHostIntents(
     val onClearLastCrash: () -> Unit,
@@ -38,6 +40,10 @@ data class AdminHostIntents(
     val onOpenHardwareHarness: () -> Unit,
     val onExitToKiosk: () -> Unit,
     val onExitToAndroid: () -> Unit = {},
+    val onPreviewAudioVolume: (Int) -> Unit = {},
+    val onTestAudioPulse: suspend (Boolean) -> Unit = {},
+    val onForcePowerTier: (PowerTier, String) -> Unit = { _, _ -> },
+    val onWakeDisplay: (String) -> Unit = {},
 )
 
 data class AdminScanRow(

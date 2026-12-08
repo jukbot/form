@@ -16,7 +16,6 @@ import app.form.model.Gender
 import app.form.model.GuidanceEngine
 import app.form.model.ScanHistoryRules
 import app.form.model.ScanRepository
-import app.form.power.PowerTier
 import app.form.report.PreviewPageResult
 import app.form.report.PrintOutcome
 import app.form.report.PrintTarget
@@ -133,17 +132,12 @@ class AdminController(
     private val sound: FormSoundPlayer = NoOpFormSoundPlayer,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val buildTimeMs: Long = 0L,
-    private val cachedFirmwareProvider: () -> String? = { null },
-    private val onPreviewVolume: (Int) -> Unit = {},
-    private val onTestAudioPulse: suspend (Boolean) -> Unit = {},
-    private val onForcePowerTier: (PowerTier, String) -> Unit = { _, _ -> },
-    private val onWakeDisplay: (String) -> Unit = {},
 ) {
     val reportFileManager: ReportFileManager
         get() = reportPipeline.fileManager
     private val _state = MutableStateFlow(
         AdminConsoleState(
-            detectedBmhFw = cachedFirmwareProvider() ?: settingsProvider().bmhFirmwareVersion,
+            detectedBmhFw = biaDevice.cachedFirmwareVersion ?: settingsProvider().bmhFirmwareVersion,
         ),
     )
     val state: StateFlow<AdminConsoleState> = _state.asStateFlow()
@@ -158,22 +152,6 @@ class AdminController(
         saveSettings(AppSettings())
     }
 
-    fun previewAudioVolume(pct: Int) {
-        onPreviewVolume(pct)
-    }
-
-    suspend fun testAudioPulse(isEn: Boolean) {
-        onTestAudioPulse(isEn)
-    }
-
-    fun forcePowerTier(tier: PowerTier, reason: String) {
-        onForcePowerTier(tier, reason)
-    }
-
-    fun wakeDisplay(reason: String) {
-        onWakeDisplay(reason)
-    }
-
     fun refreshDeviceProbe() {
         scope.launch {
             val thermal = withContext(ioDispatcher) { printerDiagnostics.isThermalAvailable() }
@@ -184,7 +162,7 @@ class AdminController(
                     thermalReady = thermal,
                     detectedSerialPorts = serialPorts,
                     usbPrinters = usb,
-                    detectedBmhFw = cachedFirmwareProvider()
+                    detectedBmhFw = biaDevice.cachedFirmwareVersion
                         ?.takeIf { fw -> fw.isNotBlank() }
                         ?: it.detectedBmhFw.ifBlank { settingsProvider().bmhFirmwareVersion },
                 )

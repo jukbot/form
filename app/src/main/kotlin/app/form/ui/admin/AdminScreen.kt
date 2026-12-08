@@ -347,8 +347,8 @@ fun AdminScreen(
                                     isEn = isEn,
                                     settings = settings,
                                     onUpdateSettings = controller::updateSettings,
-                                    onAudioVolumePreview = controller::previewAudioVolume,
-                                    onTestAudioPulse = controller::testAudioPulse,
+                                    onAudioVolumePreview = hostIntents.onPreviewAudioVolume,
+                                    onTestAudioPulse = hostIntents.onTestAudioPulse,
                                 )
                                 AdminTab.PRINT -> AdminPrintTab(
                                     isEn = isEn,

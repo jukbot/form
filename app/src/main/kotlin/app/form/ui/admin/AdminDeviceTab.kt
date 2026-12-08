@@ -163,8 +163,8 @@ fun AdminDeviceTab(
             powerStatus = powerStatus,
             lastCrashLog = lastCrashLog,
             onReadBmhFw = { controller.readBiaFirmware(isEn) },
-            onTestDim = { controller.forcePowerTier(PowerTier.DIM, "Admin test dim") },
-            onWake = { controller.wakeDisplay("Admin wake") },
+            onTestDim = { hostIntents.onForcePowerTier(PowerTier.DIM, "Admin test dim") },
+            onWake = { hostIntents.onWakeDisplay("Admin wake") },
             onClearLastCrash = hostIntents.onClearLastCrash,
             onOpenAndroidSettings = hostIntents.onOpenAndroidSettings,
         )

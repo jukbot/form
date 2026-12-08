@@ -80,6 +80,7 @@ sealed interface BiaEvent {
 }
 
 interface BiaDevice {
+    val cachedFirmwareVersion: String? get() = null
     suspend fun resetHandshake(): Boolean
     suspend fun queryFirmwareVersion(): String? = null
     fun measure(

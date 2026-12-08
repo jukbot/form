@@ -51,7 +51,7 @@ class Bmh05108Device(
     private fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
 
     @Volatile
-    var cachedFirmwareVersion: String? = null
+    override var cachedFirmwareVersion: String? = null
         private set
 
     override suspend fun queryFirmwareVersion(): String? = ioMutex.withLock {
