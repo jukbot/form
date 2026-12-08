@@ -110,13 +110,6 @@ object KioskWatchdog {
         if (file.exists()) file.delete()
     }
 
-    fun tryStartLockTaskIfAllowed(activity: Activity): Boolean = runCatching {
-        val dpm = activity.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
-        if (dpm.isLockTaskPermitted(activity.packageName)) {
-            activity.startLockTask()
-            true
-        } else {
-            false
-        }
-    }.getOrDefault(false)
+    fun tryStartLockTaskIfAllowed(activity: Activity): Boolean =
+        LockTaskController.applyLockTaskPolicy(activity, enabled = true).isActive
 }

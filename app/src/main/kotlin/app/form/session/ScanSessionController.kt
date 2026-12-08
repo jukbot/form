@@ -138,6 +138,8 @@ class ScanSessionController(
     private val onMusicActiveChanged: (Boolean) -> Unit = {},
     private val onSoundEvent: (SessionSoundEvent) -> Unit = {},
     private val onStandbyReset: () -> Unit = {},
+    private val shouldAutoReconnectScale: () -> Boolean = { false },
+    private val scaleReconnectDelayMs: Long = 1_500L,
 ) {
     private val _state = MutableStateFlow(ScanSessionState())
     val state: StateFlow<ScanSessionState> = _state.asStateFlow()
@@ -163,14 +165,20 @@ class ScanSessionController(
     fun startStandbyListening() {
         if (scaleJob?.isActive == true) return
         scaleJob = scope.launch {
-            scaleDevice.events()
-                .catch { e ->
-                    onSoundEvent(SessionSoundEvent.HardwareError)
-                    _state.update { it.copy(errorMessageTh = "Scale error: ${e.message}") }
-                }
-                .collect { ev ->
-                    handleScaleEvent(ev)
-                }
+            while (isActive) {
+                var hadError = false
+                scaleDevice.events()
+                    .catch { e ->
+                        hadError = true
+                        onSoundEvent(SessionSoundEvent.HardwareError)
+                        _state.update { it.copy(errorMessageTh = "Scale error: ${e.message}") }
+                    }
+                    .collect { ev ->
+                        handleScaleEvent(ev)
+                    }
+                if (!isActive || !shouldAutoReconnectScale()) break
+                delay(if (hadError) scaleReconnectDelayMs else SCALE_REOPEN_DELAY_MS)
+            }
         }
     }
 
@@ -1094,6 +1102,7 @@ class ScanSessionController(
 
     companion object {
         const val COUNTDOWN_BANNER_THRESHOLD_SEC = 20
+        private const val SCALE_REOPEN_DELAY_MS = 500L
         private val TIMEOUT_ELIGIBLE_STAGES = setOf(
             SessionStage.RESULT,
             SessionStage.PLAUSIBILITY_CONFIRM,

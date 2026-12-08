@@ -24,26 +24,51 @@ import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Hardware driver for ZC-356 / LEKA A70 scale board on /dev/ttyS9 (19200 8N1).
  */
 class A70ScaleDevice(
-    private val portPath: String = DEFAULT_PORT_PATH,
+    portPath: String = DEFAULT_PORT_PATH,
     private val baudRate: Int = DEFAULT_BAUD_RATE,
     beforeOpen: () -> Unit = {},
     opener: SerialTransportOpener = DefaultSerialTransportOpener,
+    private val watchdogHeartbeatIntervalMs: Long = DEFAULT_WATCHDOG_HEARTBEAT_INTERVAL_MS,
+    private val autoRecoverySilenceMs: Long = DEFAULT_AUTO_RECOVERY_SILENCE_MS,
+    private val autoRecoveryCooldownMs: Long = DEFAULT_AUTO_RECOVERY_COOLDOWN_MS,
+    private val maxConsecutiveAutoRecoveries: Int = DEFAULT_MAX_CONSECUTIVE_AUTO_RECOVERIES,
+    private val clockMs: () -> Long = System::currentTimeMillis,
 ) : ScaleDevice {
 
     private val serial = ManagedSerialPort(portPath, baudRate, beforeOpen, opener)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeMutex = Mutex()
+
+    val currentPortPath: String
+        get() = serial.currentPortPath
+
+    suspend fun updatePortPath(newPath: String) {
+        serial.updatePortPath(newPath)
+    }
 
     /** Toggle on only in debug scale logs so idle kiosk standby allocates zero hex strings. */
     @Volatile
     var emitRawFrames: Boolean = false
+
+    /**
+     * Safety predicate checked before sending automatic `00FF` MCU reset on prolonged silence.
+     * Callers should return true ONLY when in standby with an empty platform so auto-tare never
+     * zeroes out a standing user.
+     */
+    @Volatile
+    var canAutoRecover: () -> Boolean = { true }
 
     private sealed interface Signal {
         data class Event(val event: ScaleEvent) : Signal
@@ -73,16 +98,61 @@ class A70ScaleDevice(
     private fun readPort(): Flow<ScaleEvent> = callbackFlow {
         val port = serial.ensureOpen()
         if (port == null) {
-            close(IllegalStateException("Unable to open scale port $portPath @ $baudRate"))
+            close(IllegalStateException("Unable to open scale port $currentPortPath @ $baudRate"))
             return@callbackFlow
         }
         val parser = A70FrameParser(shouldEmitRawFrames = { emitRawFrames })
         val buf = ByteArray(128)
+        val lastRxMs = AtomicLong(clockMs())
+        val consecutiveRecoveries = AtomicInteger(0)
+
+        val heartbeatJob = if (watchdogHeartbeatIntervalMs > 0L) {
+            launch(Dispatchers.IO) {
+                var lastAutoRecoveryMs = 0L
+                while (isActive && port.isOpen) {
+                    val written = writeMutex.withLock {
+                        if (!port.isOpen) return@withLock -1
+                        port.write(CMD_WATCHDOG_HEARTBEAT)
+                    }
+                    if (written != CMD_WATCHDOG_HEARTBEAT.size) {
+                        serial.invalidate(port)
+                        break
+                    }
+                    if (autoRecoverySilenceMs > 0L && maxConsecutiveAutoRecoveries > 0) {
+                        val now = clockMs()
+                        val silentForMs = now - lastRxMs.get()
+                        val cooldownElapsed = lastAutoRecoveryMs == 0L || (now - lastAutoRecoveryMs) >= autoRecoveryCooldownMs
+                        if (silentForMs >= autoRecoverySilenceMs &&
+                            cooldownElapsed &&
+                            consecutiveRecoveries.get() < maxConsecutiveAutoRecoveries &&
+                            canAutoRecover()
+                        ) {
+                            val resetWritten = writeMutex.withLock {
+                                if (!port.isOpen) return@withLock -1
+                                port.write(CMD_RESTART_MCU)
+                            }
+                            if (resetWritten == CMD_RESTART_MCU.size) {
+                                consecutiveRecoveries.incrementAndGet()
+                                lastAutoRecoveryMs = now
+                            } else {
+                                serial.invalidate(port)
+                                break
+                            }
+                        }
+                    }
+                    delay(watchdogHeartbeatIntervalMs)
+                }
+            }
+        } else {
+            null
+        }
 
         val readerJob = launch(Dispatchers.IO) {
             while (isActive && port.isOpen) {
                 val n = port.read(buf, timeoutMs = -1)
                 if (n > 0) {
+                    lastRxMs.set(clockMs())
+                    consecutiveRecoveries.set(0)
                     val decoded = parser.feed(buf, n)
                     for (ev in decoded) {
                         trySend(ev)
@@ -99,6 +169,7 @@ class A70ScaleDevice(
         }
 
         awaitClose {
+            heartbeatJob?.cancel()
             port.signalWakeup()
             readerJob.cancel()
             // Close & invalidate the handle so a fresh eventfd is created for the next collector,
@@ -136,6 +207,8 @@ class A70ScaleDevice(
 
     override suspend fun resetStandby(): Boolean = writeCommand(CMD_RESET_STANDBY)
 
+    override suspend fun restartMcu(): Boolean = writeCommand(CMD_RESTART_MCU)
+
     override suspend fun syncRtc(epochMs: Long, timeZone: TimeZone): Boolean =
         writeCommand(buildRtcSyncFrame(epochMs, timeZone))
 
@@ -151,7 +224,10 @@ class A70ScaleDevice(
 
     private suspend fun writeCommand(bytes: ByteArray): Boolean = withContext(Dispatchers.IO) {
         val port = serial.ensureOpen() ?: return@withContext false
-        val written = port.write(bytes)
+        val written = writeMutex.withLock {
+            if (!port.isOpen) return@withLock -1
+            port.write(bytes)
+        }
         if (written != bytes.size) {
             serial.invalidate(port)
             return@withContext false
@@ -162,6 +238,14 @@ class A70ScaleDevice(
     companion object {
         const val DEFAULT_PORT_PATH = "/dev/ttyS9"
         const val DEFAULT_BAUD_RATE = 19200
+        /** Matches LEKA AlarmService 6s keepalive feeding the A70 MCU ~25s watchdog timer. */
+        const val DEFAULT_WATCHDOG_HEARTBEAT_INTERVAL_MS = 6_000L
+        /** Trigger automatic 00FF MCU reset if no RX bytes arrive for 60s (~3 missed 20s 1001 ticks). */
+        const val DEFAULT_AUTO_RECOVERY_SILENCE_MS = 60_000L
+        /** Minimum gap between automatic 00FF MCU resets to prevent repeated beep loops. */
+        const val DEFAULT_AUTO_RECOVERY_COOLDOWN_MS = 120_000L
+        /** Cap consecutive blind auto-recoveries when cable/MCU is dead; resets on any RX byte. */
+        const val DEFAULT_MAX_CONSECUTIVE_AUTO_RECOVERIES = 2
         private const val RETRY_START_DELAY_MS = 1_200L
         private const val ESCALATED_RECOVERY_DELAY_MS = 2_000L
         private const val MCU_COOLDOWN_MS = 850L
@@ -169,6 +253,10 @@ class A70ScaleDevice(
         val CMD_START_WEIGHING: ByteArray = "5AA5068310000100A3".hexToBytes()
         val CMD_STOP_WEIGHING: ByteArray = "5AA506831000010016".hexToBytes()
         val CMD_RESET_STANDBY: ByteArray = "5AA5068310000100DD".hexToBytes()
+        /** Sub-board watchdog keepalive (`cmd_watch_dog`); prevents A70 MCU 33.5s reboot & beep loop. */
+        val CMD_WATCHDOG_HEARTBEAT: ByteArray = "5AA5068310000100EE".hexToBytes()
+        /** Sub-board software reset (`cmd_restart`); reboots A70 MCU (~8.3s boot + RTC request). */
+        val CMD_RESTART_MCU: ByteArray = "5AA5068310000100FF".hexToBytes()
 
         /**
          * Builds DWIN RTC write frame observed on ZC-356 `/dev/ttyS9`:

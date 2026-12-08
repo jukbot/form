@@ -14,6 +14,7 @@ import java.util.Calendar
 import java.util.TimeZone
 import app.form.model.RawImpedanceCache
 import app.form.model.ScanMode
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -508,6 +509,107 @@ class HalProtocolTest {
             ),
             writes,
         )
+        device.destroy()
+    }
+
+    @Test
+    fun `A70ScaleDevice sends periodic 00EE watchdog heartbeat while collecting events and stops on cancel`() = runBlocking {
+        assertEquals("5A A5 06 83 10 00 01 00 EE", A70ScaleDevice.CMD_WATCHDOG_HEARTBEAT.toHexString())
+        assertEquals("5A A5 06 83 10 00 01 00 FF", A70ScaleDevice.CMD_RESTART_MCU.toHexString())
+
+        val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val wakeupLatch = java.util.concurrent.CountDownLatch(1)
+        val fakeTransport = object : SerialTransport {
+            @Volatile
+            override var isOpen: Boolean = true
+            override fun write(data: ByteArray, offset: Int, length: Int): Int {
+                writes.add(data.copyOfRange(offset, offset + length).toHexString())
+                return length
+            }
+            override fun read(buffer: ByteArray, timeoutMs: Int): Int {
+                wakeupLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                return SerialPortHandle.READ_CLOSED
+            }
+            override fun signalWakeup() {
+                wakeupLatch.countDown()
+            }
+            override fun close() {
+                isOpen = false
+                wakeupLatch.countDown()
+            }
+        }
+        val device = A70ScaleDevice(
+            opener = { _, _, _ -> fakeTransport },
+            watchdogHeartbeatIntervalMs = 25L,
+        )
+
+        val collectorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+        val collector = collectorScope.launch {
+            device.events().collect {}
+        }
+        kotlinx.coroutines.delay(90L)
+        collector.cancel()
+        kotlinx.coroutines.delay(60L)
+        val countAfterCancel = writes.size
+        kotlinx.coroutines.delay(60L)
+        assertTrue(countAfterCancel >= 2, "Expected >= 2 watchdog heartbeats, got $countAfterCancel")
+        assertTrue(writes.all { it == "5A A5 06 83 10 00 01 00 EE" })
+        assertEquals(countAfterCancel, writes.size, "Heartbeats must stop after collector cancels")
+        device.destroy()
+    }
+
+    @Test
+    fun `A70ScaleDevice auto-recovers silent MCU with capped 00FF only when canAutoRecover is true`() = runBlocking {
+        val writes = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val firstHeartbeatLatch = java.util.concurrent.CountDownLatch(1)
+        val wakeupLatch = java.util.concurrent.CountDownLatch(1)
+        val fakeTransport = object : SerialTransport {
+            @Volatile
+            override var isOpen: Boolean = true
+            override fun write(data: ByteArray, offset: Int, length: Int): Int {
+                writes.add(data.copyOfRange(offset, offset + length).toHexString())
+                firstHeartbeatLatch.countDown()
+                return length
+            }
+            override fun read(buffer: ByteArray, timeoutMs: Int): Int {
+                wakeupLatch.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                return SerialPortHandle.READ_CLOSED
+            }
+            override fun signalWakeup() = wakeupLatch.countDown()
+            override fun close() {
+                isOpen = false
+                wakeupLatch.countDown()
+            }
+        }
+        val now = java.util.concurrent.atomic.AtomicLong(10_000L)
+        val safeToRecover = java.util.concurrent.atomic.AtomicBoolean(false)
+        val device = A70ScaleDevice(
+            opener = { _, _, _ -> fakeTransport },
+            watchdogHeartbeatIntervalMs = 20L,
+            autoRecoverySilenceMs = 60_000L,
+            autoRecoveryCooldownMs = 120_000L,
+            maxConsecutiveAutoRecoveries = 1,
+            clockMs = { now.get() },
+        ).apply {
+            canAutoRecover = { safeToRecover.get() }
+        }
+
+        val collectorScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
+        val collector = collectorScope.launch { device.events().collect {} }
+        assertTrue(firstHeartbeatLatch.await(1, java.util.concurrent.TimeUnit.SECONDS))
+
+        // Even after 65s of silence, unsafe predicate (e.g. user standing on scale) must block 00FF
+        now.addAndGet(65_000L)
+        kotlinx.coroutines.delay(55L)
+        assertEquals(0, writes.count { it == A70ScaleDevice.CMD_RESTART_MCU.toHexString() })
+
+        // Once platform is empty/standby, exactly 1 capped 00FF fires across subsequent ticks
+        safeToRecover.set(true)
+        now.addAndGet(5_000L)
+        kotlinx.coroutines.delay(70L)
+        assertEquals(1, writes.count { it == A70ScaleDevice.CMD_RESTART_MCU.toHexString() })
+
+        collector.cancel()
         device.destroy()
     }
 }

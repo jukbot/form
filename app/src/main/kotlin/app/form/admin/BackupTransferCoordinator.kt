@@ -120,8 +120,26 @@ class BackupTransferController(
     @Volatile
     private var pendingImportMode: BackupConflictMode = BackupConflictMode.MERGE
 
-    fun prepareExportFilename(): String {
-        pendingExportKey = BackupCryptoManager.generateRecoveryKey()
+    fun prepareExportFilename(): String = prepareExport(customPassword = null)!!
+
+    /**
+     * Prepares a backup export filename and stores the transient encryption password.
+     * Passing `null` generates a random `FORM-XXXX-XXXX-XXXX` recovery key; passing a non-null
+     * custom password enforces the 6-character minimum and reports an error state if invalid.
+     */
+    fun prepareExport(customPassword: String?): String? {
+        val resolvedKey = if (customPassword == null) {
+            BackupCryptoManager.generateRecoveryKey()
+        } else {
+            val trimmed = customPassword.trim()
+            if (trimmed.length < 6) {
+                onUserError()
+                _state.value = BackupOpState.Error("กรุณาตั้งรหัสผ่านสำรองข้อมูลอย่างน้อย 6 ตัวอักษร")
+                return null
+            }
+            trimmed
+        }
+        pendingExportKey = resolvedKey
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(clockMs()))
         return "form-backup-$stamp.zip"
     }

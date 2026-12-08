@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.form.audio.LocalFormSound
@@ -88,6 +89,12 @@ fun FormPrimaryButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     minHeight: Dp = 80.dp,
+    cornerRadius: Dp = 24.dp,
+    borderWidth: Dp = 2.dp,
+    shadowOffset: Dp = 3.dp,
+    fontSize: TextUnit = 23.sp,
+    iconSize: Dp = 30.dp,
+    iconGap: Dp = 10.dp,
 ) {
     val sound = LocalFormSound.current
     val reduceMotion = rememberReducedMotion()
@@ -99,24 +106,24 @@ fun FormPrimaryButton(
         animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
         label = "primary_btn_press",
     )
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     val shadowModifier = if (interactive) {
         modifier
-            .padding(bottom = 3.dp)
+            .padding(bottom = shadowOffset)
             .drawBehind {
-                val radius = 24.dp.toPx()
+                val radius = cornerRadius.toPx()
                 drawRoundRect(
                     color = FormColors.CharcoalInk,
-                    topLeft = Offset(0f, 3.dp.toPx()),
+                    topLeft = Offset(0f, shadowOffset.toPx()),
                     size = size,
                     cornerRadius = CornerRadius(radius, radius),
                 )
             }
             .graphicsLayer {
-                translationY = 2.5.dp.toPx() * pressProgress
+                translationY = (shadowOffset - 0.5.dp).coerceAtLeast(0.dp).toPx() * pressProgress
             }
     } else {
-        modifier.padding(bottom = 3.dp)
+        modifier.padding(bottom = shadowOffset)
     }
 
     Button(
@@ -131,7 +138,7 @@ fun FormPrimaryButton(
             .height(minHeight),
         shape = shape,
         border = BorderStroke(
-            width = 2.dp,
+            width = borderWidth,
             color = if (interactive || loading) FormColors.CharcoalInk else FormColors.DisabledBorder,
         ),
         colors = ButtonDefaults.buttonColors(
@@ -141,7 +148,7 @@ fun FormPrimaryButton(
             disabledContentColor = if (loading) FormColors.CharcoalInk else FormColors.InkMuted,
         ),
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
     ) {
         if (loading) {
             CircularProgressIndicator(
@@ -149,21 +156,21 @@ fun FormPrimaryButton(
                 strokeWidth = 3.dp,
                 color = FormColors.CharcoalInk,
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(iconGap))
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(30.dp))
-            Spacer(Modifier.width(10.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
+            Spacer(Modifier.width(iconGap))
         }
         Text(
             text = text,
-            fontSize = 23.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         if (!loading && trailingIcon != null) {
-            Spacer(Modifier.width(10.dp))
-            Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(30.dp))
+            Spacer(Modifier.width(iconGap))
+            Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(iconSize))
         }
     }
 }
@@ -178,6 +185,10 @@ fun FormSecondaryButton(
     dashedBorder: Boolean = false,
     darkArmed: Boolean = false,
     minHeight: Dp = 64.dp,
+    cornerRadius: Dp = 22.dp,
+    fontSize: TextUnit = 19.sp,
+    iconSize: Dp = 24.dp,
+    iconGap: Dp = 8.dp,
 ) {
     val sound = LocalFormSound.current
     val reduceMotion = rememberReducedMotion()
@@ -188,11 +199,11 @@ fun FormSecondaryButton(
         animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
         label = "secondary_btn_press",
     )
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(cornerRadius)
     val bgColor = if (darkArmed) FormColors.CharcoalInk else FormColors.SurfaceWhite
     val fgColor = if (darkArmed) FormColors.SurfaceWhite else FormColors.CharcoalInk
     val borderMod = if (dashedBorder && !darkArmed) {
-        modifier.drawDashedRoundBorder(22.dp, FormColors.CharcoalInk, 2.dp)
+        modifier.drawDashedRoundBorder(cornerRadius, FormColors.CharcoalInk, 2.dp)
     } else {
         modifier
     }
@@ -218,15 +229,15 @@ fun FormSecondaryButton(
             disabledContainerColor = FormColors.SurfaceWhite.copy(alpha = 0.6f),
             disabledContentColor = FormColors.InkMuted,
         ),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-            Spacer(Modifier.width(8.dp))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
+            Spacer(Modifier.width(iconGap))
         }
         Text(
             text = text,
-            fontSize = 19.sp,
+            fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -290,15 +301,22 @@ fun FormCautionBanner(
             .clip(RoundedCornerShape(18.dp))
             .background(FormColors.SurfaceWhite)
             .border(2.5.dp, FormColors.CharcoalInk, RoundedCornerShape(18.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 15.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Icon(FormIcons.Warning, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(26.dp))
+        Icon(
+            imageVector = FormIcons.WarningFilled,
+            contentDescription = null,
+            tint = FormColors.CharcoalInk,
+            modifier = Modifier
+                .padding(top = 1.dp)
+                .size(28.dp),
+        )
         Text(
             text = text,
-            fontSize = 15.sp,
-            lineHeight = 21.sp,
+            fontSize = 16.5.sp,
+            lineHeight = 23.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = FormColors.CharcoalInk,
         )

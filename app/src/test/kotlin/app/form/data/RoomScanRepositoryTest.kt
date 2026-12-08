@@ -366,6 +366,7 @@ class RoomScanRepositoryTest {
             val fileMgr = app.form.report.ReportFileManager(
                 reportsDir = File(tmpRoot, "reports"),
                 guestTmpDir = File(tmpRoot, "guest_tmp"),
+                freeSpaceProvider = { 10L * 1024L * 1024L * 1024L },
             )
             val atomicRepo = RoomScanRepository(
                 db = db,

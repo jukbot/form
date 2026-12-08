@@ -574,6 +574,7 @@ class ScanSessionControllerTest {
             val mgr = app.form.report.ReportFileManager(
                 reportsDir = java.io.File(tmpRoot, "reports"),
                 guestTmpDir = java.io.File(tmpRoot, "guest_tmp"),
+                freeSpaceProvider = { 10L * 1024L * 1024L * 1024L },
             )
             val userPdf = mgr.writeReportPdf(savedScanId, byteArrayOf(1, 2, 3), isGuest = false)
             val otherPdf = mgr.writeReportPdf("other-user-scan", byteArrayOf(4, 5, 6), isGuest = false)
@@ -801,6 +802,48 @@ class ScanSessionControllerTest {
         scale.flow.tryEmit(ScaleEvent.WeightLocked(80.0))
         runCurrent()
         assertEquals(SessionStage.BIA_RETRY, controller.state.value.stage)
+        controller.dispose()
+    }
+
+    @Test
+    fun `standby listener automatically reconnects after unexpected scale stream close when FORM owns ports`() = runTest {
+        var subscriptions = 0
+        var allowReconnect = true
+        val scale = object : ScaleDevice {
+            override fun events(): Flow<ScaleEvent> = flow {
+                subscriptions++
+                if (subscriptions == 1) {
+                    // Simulate unexpected port close (e.g. transient serial error or stale activity race)
+                    return@flow
+                }
+                emit(ScaleEvent.StandOnDetected)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            override suspend fun startWeighing(): Boolean = true
+            override suspend fun stopWeighing(): Boolean = true
+            override suspend fun resetStandby(): Boolean = true
+            override suspend fun closeForHandoff() = Unit
+        }
+        val controller = ScanSessionController(
+            scaleDevice = scale,
+            biaDevice = FakeBiaDevice(),
+            repository = InMemoryScanRepository(),
+            scope = this,
+            shouldAutoReconnectScale = { allowReconnect },
+            scaleReconnectDelayMs = 1_000L,
+        )
+
+        controller.startStandbyListening()
+        runCurrent()
+        assertEquals(1, subscriptions)
+        assertFalse(controller.state.value.standingOnScale)
+
+        advanceTimeBy(600L)
+        runCurrent()
+        assertEquals(2, subscriptions)
+        assertTrue(controller.state.value.standingOnScale)
+
+        allowReconnect = false
         controller.dispose()
     }
 

@@ -126,6 +126,103 @@ object FormIcons {
         }
     }
 
+    /** Filled warning triangle with exclamation cutout (Material Symbols `warning` FILL=1). */
+    val WarningFilled: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "WarningFilled",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            path(
+                fill = SolidColor(Color.Black),
+                pathFillType = androidx.compose.ui.graphics.PathFillType.EvenOdd,
+            ) {
+                // Rounded triangle outer silhouette
+                moveTo(10.8f, 3.6f)
+                quadTo(12f, 1.8f, 13.2f, 3.6f)
+                lineTo(22.0f, 18.8f)
+                quadTo(23.0f, 20.6f, 21.0f, 20.6f)
+                lineTo(3.0f, 20.6f)
+                quadTo(1.0f, 20.6f, 2.0f, 18.8f)
+                close()
+                // Exclamation stem cutout
+                moveTo(11.0f, 8.8f)
+                lineTo(13.0f, 8.8f)
+                lineTo(12.8f, 14.4f)
+                lineTo(11.2f, 14.4f)
+                close()
+                // Exclamation dot cutout
+                moveTo(12.0f, 16.0f)
+                arcTo(1.2f, 1.2f, 0f, true, true, 12.0f, 18.4f)
+                arcTo(1.2f, 1.2f, 0f, true, true, 12.0f, 16.0f)
+                close()
+            }
+        }.build()
+    }
+
+    /** Shoe with diagonal prohibition slash (Material Symbols `do_not_step`). */
+    val NoShoes: ImageVector by lazy {
+        vec("NoShoes") {
+            strokePath(1.9f) {
+                // Diagonal slash
+                moveTo(3.5f, 3.5f); lineTo(20.5f, 20.5f)
+                // Upper shoe cuff & collar (top-right of slash)
+                moveTo(10.0f, 6.6f)
+                lineTo(12.4f, 4.4f)
+                curveTo(13.0f, 3.8f, 13.9f, 4.0f, 14.3f, 4.7f)
+                lineTo(15.4f, 6.9f)
+                curveTo(16.1f, 8.2f, 17.5f, 9.2f, 19.3f, 9.7f)
+                curveTo(20.6f, 10.1f, 21.2f, 11.2f, 21.0f, 12.6f)
+                lineTo(20.8f, 13.8f)
+                lineTo(17.8f, 13.8f)
+                // Shoe tongue / laces accent
+                moveTo(13.5f, 7.6f); lineTo(15.2f, 6.6f)
+                moveTo(15.0f, 9.6f); lineTo(16.8f, 8.6f)
+                // Shoe heel & flat sole (bottom-left of slash)
+                moveTo(6.6f, 9.6f)
+                lineTo(4.0f, 12.6f)
+                curveTo(3.2f, 13.5f, 3.2f, 14.8f, 4.0f, 15.6f)
+                lineTo(5.2f, 16.8f)
+                lineTo(13.8f, 16.8f)
+                // Sole line
+                moveTo(3.6f, 19.4f); lineTo(16.4f, 19.4f)
+            }
+        }
+    }
+
+    /** Pair of bare footprints (Material Symbols `footprint`, left slightly higher than right). */
+    val FootprintsPair: ImageVector by lazy {
+        vec("FootprintsPair") {
+            strokePath(1.75f) {
+                // Left foot forefoot + heel
+                moveTo(7.4f, 3.2f)
+                curveTo(9.4f, 3.2f, 10.6f, 5.2f, 10.2f, 7.8f)
+                curveTo(9.9f, 9.6f, 9.0f, 10.6f, 9.2f, 12.4f)
+                curveTo(9.4f, 14.0f, 8.4f, 15.2f, 6.9f, 15.2f)
+                curveTo(5.4f, 15.2f, 4.5f, 14.0f, 4.7f, 12.2f)
+                curveTo(4.9f, 10.5f, 4.2f, 9.2f, 4.0f, 7.4f)
+                curveTo(3.8f, 5.0f, 5.2f, 3.2f, 7.4f, 3.2f)
+                close()
+                // Left arch divider
+                moveTo(4.7f, 11.4f); lineTo(9.1f, 11.4f)
+
+                // Right foot forefoot + heel (offset lower-right)
+                moveTo(16.6f, 8.6f)
+                curveTo(18.8f, 8.6f, 20.2f, 10.4f, 20.0f, 12.8f)
+                curveTo(19.8f, 14.6f, 19.1f, 15.9f, 19.3f, 17.6f)
+                curveTo(19.5f, 19.4f, 18.6f, 20.6f, 17.1f, 20.6f)
+                curveTo(15.6f, 20.6f, 14.6f, 19.4f, 14.8f, 17.8f)
+                curveTo(15.0f, 16.0f, 14.1f, 15.0f, 13.8f, 13.2f)
+                curveTo(13.4f, 10.6f, 14.6f, 8.6f, 16.6f, 8.6f)
+                close()
+                // Right arch divider
+                moveTo(14.9f, 16.8f); lineTo(19.3f, 16.8f)
+            }
+        }
+    }
+
     val Info: ImageVector by lazy {
         vec("Info") {
             strokePath {

@@ -2,6 +2,9 @@ package app.form.admin
 
 import android.content.Context
 import android.os.Build
+import app.form.hal.bia.Bmh05108Device
+import app.form.hal.printer.EscPos58mmPrinter
+import app.form.hal.scale.A70ScaleDevice
 import app.form.model.UnitSystem
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,8 +63,8 @@ data class AppSettings(
     val feedbackSoundEnabled: Boolean = true,
     val effectSoundEnabled: Boolean = true,
     val audioVolumePct: Int = 70,
-    val dimTimeoutSec: Int = 300,
-    val dimBrightnessPct: Int = 80,
+    val dimTimeoutSec: Int = 60,
+    val dimBrightnessPct: Int = 50,
     val deepIdleTimeoutSec: Int = 900,
     val nightScheduleEnabled: Boolean = true,
     val nightStartHour: Int = 22,
@@ -75,9 +78,27 @@ data class AppSettings(
     val branchName: String = "",
     val kioskCode: String = "",
     val bmhFirmwareVersion: String = "",
+    val hardwareWatchdogEnabled: Boolean = true,
+    val lockTaskModeEnabled: Boolean = true,
+    val scalePortPath: String = A70ScaleDevice.DEFAULT_PORT_PATH,
+    val biaPortPath: String = Bmh05108Device.DEFAULT_PORT_PATH,
+    /** Empty string means no 58mm thermal slip printer is attached on this kiosk. */
+    val thermalPortPath: String = EscPos58mmPrinter.DEFAULT_PORT_PATH,
 ) {
     val isEnglish: Boolean
         get() = languageCode == "en"
+
+    val hasThermalPort: Boolean
+        get() = thermalPortPath.isNotBlank()
+
+    val effectiveScalePort: String
+        get() = scalePortPath.trim().ifEmpty { A70ScaleDevice.DEFAULT_PORT_PATH }
+
+    val effectiveBiaPort: String
+        get() = biaPortPath.trim().ifEmpty { Bmh05108Device.DEFAULT_PORT_PATH }
+
+    val effectiveThermalPort: String
+        get() = thermalPortPath.trim()
 
     val isCloudR2Connected: Boolean
         get() = r2Connected && r2Endpoint.isNotBlank() && r2Bucket.isNotBlank()
@@ -103,6 +124,7 @@ class AppSettingsStore(context: Context) {
 
     init {
         migrateLegacyUiPrefsIfNeeded()
+        migratePowerSaveDefaultsV2IfNeeded()
     }
 
     private val _settings = MutableStateFlow(readFromPrefs())
@@ -142,6 +164,18 @@ class AppSettingsStore(context: Context) {
         }
     }
 
+    private fun migratePowerSaveDefaultsV2IfNeeded() {
+        if (prefs.getBoolean(KEY_POWER_SAVE_V2_MIGRATED, false)) return
+        val editor = prefs.edit()
+        val oldDimSec = prefs.getInt(KEY_DIM_SEC, 60)
+        val oldDimPct = prefs.getInt(KEY_DIM_PCT, 50)
+        if (oldDimSec == 300 && oldDimPct == 80) {
+            editor.putInt(KEY_DIM_SEC, 60)
+            editor.putInt(KEY_DIM_PCT, 50)
+        }
+        editor.putBoolean(KEY_POWER_SAVE_V2_MIGRATED, true).apply()
+    }
+
     private fun readFromPrefs(): AppSettings {
         val vid = prefs.getInt(KEY_USB_LOCK_VID, -1).takeIf { it >= 0 }
         val pid = prefs.getInt(KEY_USB_LOCK_PID, -1).takeIf { it >= 0 }
@@ -165,8 +199,8 @@ class AppSettingsStore(context: Context) {
             feedbackSoundEnabled = prefs.getBoolean(KEY_FEEDBACK_SOUND_ENABLED, true),
             effectSoundEnabled = prefs.getBoolean(KEY_EFFECT_SOUND_ENABLED, true),
             audioVolumePct = prefs.getInt(KEY_AUDIO_VOL, 70).coerceIn(0, 100),
-            dimTimeoutSec = prefs.getInt(KEY_DIM_SEC, 300),
-            dimBrightnessPct = prefs.getInt(KEY_DIM_PCT, 80),
+            dimTimeoutSec = prefs.getInt(KEY_DIM_SEC, 60),
+            dimBrightnessPct = prefs.getInt(KEY_DIM_PCT, 50),
             deepIdleTimeoutSec = prefs.getInt(KEY_DEEP_IDLE_SEC, 900),
             nightScheduleEnabled = prefs.getBoolean(KEY_NIGHT_ENABLED, true),
             nightStartHour = prefs.getInt(KEY_NIGHT_START_HOUR, 22),
@@ -182,6 +216,14 @@ class AppSettingsStore(context: Context) {
             branchName = prefs.getString(KEY_BRANCH_NAME, "").orEmpty(),
             kioskCode = prefs.getString(KEY_KIOSK_CODE, "").orEmpty(),
             bmhFirmwareVersion = prefs.getString(KEY_BMH_FW_VERSION, "").orEmpty(),
+            hardwareWatchdogEnabled = prefs.getBoolean(KEY_HARDWARE_WATCHDOG_ENABLED, true),
+            lockTaskModeEnabled = prefs.getBoolean(KEY_LOCK_TASK_MODE_ENABLED, true),
+            scalePortPath = prefs.getString(KEY_SCALE_PORT_PATH, A70ScaleDevice.DEFAULT_PORT_PATH)
+                ?.trim().orEmpty().ifEmpty { A70ScaleDevice.DEFAULT_PORT_PATH },
+            biaPortPath = prefs.getString(KEY_BIA_PORT_PATH, Bmh05108Device.DEFAULT_PORT_PATH)
+                ?.trim().orEmpty().ifEmpty { Bmh05108Device.DEFAULT_PORT_PATH },
+            thermalPortPath = prefs.getString(KEY_THERMAL_PORT_PATH, EscPos58mmPrinter.DEFAULT_PORT_PATH)
+                ?.trim().orEmpty(),
         )
     }
 
@@ -219,6 +261,11 @@ class AppSettingsStore(context: Context) {
             .putString(KEY_BRANCH_NAME, settings.branchName)
             .putString(KEY_KIOSK_CODE, settings.kioskCode)
             .putString(KEY_BMH_FW_VERSION, settings.bmhFirmwareVersion)
+            .putBoolean(KEY_HARDWARE_WATCHDOG_ENABLED, settings.hardwareWatchdogEnabled)
+            .putBoolean(KEY_LOCK_TASK_MODE_ENABLED, settings.lockTaskModeEnabled)
+            .putString(KEY_SCALE_PORT_PATH, settings.effectiveScalePort)
+            .putString(KEY_BIA_PORT_PATH, settings.effectiveBiaPort)
+            .putString(KEY_THERMAL_PORT_PATH, settings.effectiveThermalPort)
             .apply()
     }
 
@@ -226,6 +273,7 @@ class AppSettingsStore(context: Context) {
         private const val PREFS_NAME = "form_app_settings"
         private const val LEGACY_UI_PREFS_NAME = "form_kiosk_ui_prefs"
         private const val KEY_LEGACY_UI_MIGRATED = "legacy_ui_prefs_migrated"
+        private const val KEY_POWER_SAVE_V2_MIGRATED = "power_save_defaults_v2_migrated"
         private const val KEY_ENABLE_58MM = "enable_58mm_printer"
         private const val KEY_AUTO_PRINT_58MM = "auto_print_58mm"
         private const val KEY_ENABLE_A4 = "enable_a4_printer"
@@ -258,5 +306,10 @@ class AppSettingsStore(context: Context) {
         private const val KEY_BRANCH_NAME = "branch_name"
         private const val KEY_KIOSK_CODE = "kiosk_code"
         private const val KEY_BMH_FW_VERSION = "bmh_firmware_version"
+        private const val KEY_HARDWARE_WATCHDOG_ENABLED = "hardware_watchdog_enabled"
+        private const val KEY_LOCK_TASK_MODE_ENABLED = "lock_task_mode_enabled"
+        private const val KEY_SCALE_PORT_PATH = "scale_port_path"
+        private const val KEY_BIA_PORT_PATH = "bia_port_path"
+        private const val KEY_THERMAL_PORT_PATH = "thermal_port_path"
     }
 }

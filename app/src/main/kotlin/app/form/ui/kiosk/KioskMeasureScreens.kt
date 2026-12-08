@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -472,13 +473,17 @@ fun KioskBiaScanScreen(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
                     text = if (isEn) "Hold both handles" else "จับมือจับทั้ง 2 ข้าง",
                     fontSize = 30.sp,
+                    lineHeight = 36.sp,
                     fontWeight = FontWeight.Bold,
                     color = FormColors.CharcoalInk,
                 )
@@ -489,6 +494,7 @@ fun KioskBiaScanScreen(
                         "นิ้วโป้งแตะแถบโลหะ กางแขนเล็กน้อย"
                     },
                     fontSize = 18.sp,
+                    lineHeight = 24.sp,
                     color = FormColors.InkSecondary,
                 )
             }
@@ -524,17 +530,17 @@ fun KioskBiaScanScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 // Rear-view silhouette holding handles with ripple grip cues or scan sweep beam
                 Box(
                     modifier = Modifier
-                        .weight(0.95f)
+                        .weight(0.86f)
                         .fillMaxSize()
                         .clip(RoundedCornerShape(14.dp))
                         .background(FormColors.CreamSoft)
-                        .padding(10.dp),
+                        .padding(8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     BiaRearPostureCanvas(
@@ -553,11 +559,11 @@ fun KioskBiaScanScreen(
                     activeSegmentIdx = activeSegmentIdx,
                     gripPulsePhase = gripPulsePhase,
                     isEn = isEn,
-                    modifier = Modifier.weight(1.05f),
+                    modifier = Modifier.weight(1.14f),
                 )
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
 
             BiaCueSlotBanner(
                 isWaitingForGrip = isWaitingForGrip,
@@ -662,7 +668,7 @@ private fun BiaCueSlotBanner(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(82.dp),
+            .heightIn(min = 90.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (isWaitingForGrip) {
@@ -674,11 +680,12 @@ private fun BiaCueSlotBanner(
             val iconScale = if (reduceMotion) 1f else 1f + (gripPulsePhase * 0.16f)
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .heightIn(min = 90.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(cueBg)
                     .border(3.dp, FormColors.CharcoalInk, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
@@ -693,10 +700,13 @@ private fun BiaCueSlotBanner(
                             scaleY = iconScale
                         },
                 )
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
                         text = if (isEn) "Hold the handles now" else "จับมือจับได้เลย",
-                        fontSize = 23.sp,
+                        fontSize = 22.sp,
                         lineHeight = 28.sp,
                         fontWeight = FontWeight.Bold,
                         color = FormColors.CharcoalInk,
@@ -710,7 +720,7 @@ private fun BiaCueSlotBanner(
                             "จับทั้ง 2 ข้าง ให้นิ้วโป้งแตะแถบโลหะ"
                         },
                         fontSize = 15.sp,
-                        lineHeight = 20.sp,
+                        lineHeight = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = FormColors.CharcoalInk,
                         maxLines = 1,
@@ -787,6 +797,7 @@ private fun BiaProgressFooter(
                 Text(
                     text = statusLabel,
                     fontSize = 16.sp,
+                    lineHeight = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = FormColors.CharcoalInk,
                     maxLines = 1,
@@ -906,7 +917,7 @@ private fun BiaContactChecklistItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(if (compact) 52.dp else 62.dp)
+            .height(if (compact) 50.dp else 58.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(bg)
             .border(2.dp, borderColor, RoundedCornerShape(16.dp))
@@ -922,7 +933,8 @@ private fun BiaContactChecklistItem(
         )
         Text(
             text = label,
-            fontSize = if (compact) 16.sp else 18.sp,
+            fontSize = if (compact) 15.5.sp else 17.sp,
+            lineHeight = 22.sp,
             fontWeight = FontWeight.Bold,
             color = if (state == ContactRowState.PENDING) FormColors.InkMuted else FormColors.CharcoalInk,
             maxLines = 1,

@@ -68,17 +68,16 @@ fun KioskTopBar(
     val sound = LocalFormSound.current
     val tapTimestamps = remember { mutableStateListOf<Long>() }
 
-    Row(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(68.dp)
-            .padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .height(76.dp)
+            .padding(horizontal = 22.dp),
     ) {
         // Logo tap: 6 taps within 3s opens Admin gate; single tap acts as Home / Cancel.
         Row(
             modifier = Modifier
+                .align(Alignment.CenterStart)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .clickable {
@@ -93,23 +92,23 @@ fun KioskTopBar(
                         onLogoSingleTap()
                     }
                 }
-                .padding(horizontal = 6.dp),
+                .padding(end = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(FormColors.YellowPrimary)
-                    .border(2.5.dp, FormColors.CharcoalInk, RoundedCornerShape(8.dp)),
+                    .border(2.5.dp, FormColors.CharcoalInk, RoundedCornerShape(10.dp)),
             )
             Text(
                 text = "FORM",
                 fontFamily = SpaceGrotesk,
                 fontWeight = FontWeight.Bold,
-                fontSize = 24.sp,
-                letterSpacing = 1.5.sp,
+                fontSize = 26.sp,
+                letterSpacing = 2.sp,
                 color = FormColors.CharcoalInk,
             )
         }
@@ -117,21 +116,22 @@ fun KioskTopBar(
         if (isStandby) {
             Row(
                 modifier = Modifier
+                    .align(Alignment.Center)
                     .clip(CircleShape)
                     .background(FormColors.SurfaceWhite)
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
+                        .size(11.dp)
                         .clip(CircleShape)
                         .background(FormColors.CharcoalInk),
                 )
                 Text(
                     text = KioskCopy.readyBadge(isEn),
-                    fontSize = 15.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = FormColors.CharcoalInk,
                 )
@@ -139,7 +139,8 @@ fun KioskTopBar(
 
             Row(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .align(Alignment.CenterEnd)
+                    .height(48.dp)
                     .clip(CircleShape)
                     .background(FormColors.SurfaceWhite)
                     .border(2.dp, FormColors.CharcoalInk, CircleShape)
@@ -147,17 +148,28 @@ fun KioskTopBar(
                         sound.playButtonTap()
                         onToggleLang()
                     }
-                    .padding(horizontal = 10.dp),
+                    .padding(start = 10.dp, end = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Icon(FormIcons.Language, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(20.dp))
+                Icon(
+                    imageVector = FormIcons.Language,
+                    contentDescription = null,
+                    tint = FormColors.CharcoalInk,
+                    modifier = Modifier
+                        .padding(end = 3.dp)
+                        .size(24.dp),
+                )
                 LangChip(text = "ไทย", active = !isEn)
                 LangChip(text = "EN", active = isEn)
             }
         } else {
             if (stepNumber in 1..5) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = KioskCopy.stepLabel(isEn, stepNumber),
                         fontSize = 13.sp,
@@ -175,12 +187,11 @@ fun KioskTopBar(
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.width(8.dp))
             }
 
             Row(
                 modifier = Modifier
+                    .align(Alignment.CenterEnd)
                     .clip(CircleShape)
                     .background(FormColors.SurfaceWhite)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -203,13 +214,16 @@ fun KioskTopBar(
 private fun LangChip(text: String, active: Boolean) {
     Box(
         modifier = Modifier
+            .height(34.dp)
             .clip(CircleShape)
-            .background(if (active) FormColors.CharcoalInk else FormColors.SurfaceWhite)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .background(if (active) FormColors.CharcoalInk else androidx.compose.ui.graphics.Color.Transparent)
+            .padding(horizontal = 11.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            fontSize = 14.sp,
+            fontSize = 16.sp,
+            lineHeight = 16.sp,
             fontWeight = FontWeight.Bold,
             color = if (active) FormColors.YellowPrimary else FormColors.CharcoalInk,
         )

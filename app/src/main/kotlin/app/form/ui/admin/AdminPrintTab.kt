@@ -62,14 +62,27 @@ fun AdminPrintTab(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(FormIcons.Receipt, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(26.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    val thermalPortLabel = settings.effectiveThermalPort.ifBlank {
+                        if (isEn) "None" else "ไม่มีพอร์ต"
+                    }
                     Text(
-                        text = if (isEn) "58mm Thermal Slip (/dev/ttyS5)" else "เครื่องพิมพ์สลิป 58mm (/dev/ttyS5)",
+                        text = if (isEn) "58mm Thermal Slip ($thermalPortLabel)" else "เครื่องพิมพ์สลิป 58mm ($thermalPortLabel)",
                         fontSize = 19.sp,
                         fontWeight = FontWeight.Bold,
                         color = FormColors.CharcoalInk,
                     )
                     Text(
-                        text = if (isEn) "Default is OFF per configuration" else "ค่าเริ่มต้นคือ ปิดใช้งาน (OFF)",
+                        text = if (!settings.hasThermalPort) {
+                            if (isEn) {
+                                "No 58mm port configured · configure in Device > Live Hardware Ports if attached"
+                            } else {
+                                "ยังไม่ได้ตั้งพอร์ต 58mm · ตั้งค่าได้ที่แท็บ อุปกรณ์ > สถานะพอร์ตฮาร์ดแวร์สด หากมีการต่อเครื่องพิมพ์"
+                            }
+                        } else if (isEn) {
+                            "Default is OFF per configuration"
+                        } else {
+                            "ค่าเริ่มต้นคือ ปิดใช้งาน (OFF)"
+                        },
                         fontSize = 13.sp,
                         color = FormColors.InkMuted,
                     )
@@ -79,7 +92,8 @@ fun AdminPrintTab(
             AdminSwitchRow(
                 title = if (isEn) "Enable 58mm Thermal Printer" else "เปิดใช้งานเครื่องพิมพ์สลิป 58mm",
                 subtitle = if (isEn) "Show 58mm option on Kiosk print picker" else "แสดงตัวเลือกพิมพ์สลิป 58mm หลังวัดเสร็จ",
-                checked = settings.enable58mmPrinter,
+                checked = settings.hasThermalPort && settings.enable58mmPrinter,
+                enabled = settings.hasThermalPort,
                 onCheckedChange = { enabled ->
                     controller.updateSettings(
                         settings.copy(

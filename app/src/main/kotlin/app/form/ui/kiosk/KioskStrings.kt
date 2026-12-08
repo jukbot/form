@@ -41,7 +41,10 @@ object KioskCopy {
         if (isEn) "Body check\nin 45 seconds" else "เช็กร่างกาย\nใน 45 วินาที"
 
     fun standbySub(isEn: Boolean): String =
-        if (isEn) "No typing required. Just stand and hold." else "ไม่ต้องมีแอป แค่ยืนและจับ"
+        if (isEn) "No app. Just stand and hold." else "ไม่ต้องมีแอป แค่ยืนและจับ"
+
+    fun standbyTrustBar(isEn: Boolean): String =
+        if (isEn) "8-point scan with a weak current you won't feel" else "วัด 8 จุดด้วยกระแสไฟฟ้าอ่อนมาก ไม่รู้สึกเจ็บ"
 
     fun standbyStep1(isEn: Boolean): String =
         if (isEn) "Take off your shoes and socks" else "ถอดรองเท้าและถุงเท้า"
@@ -55,17 +58,14 @@ object KioskCopy {
     fun standbyStartBtn(isEn: Boolean): String =
         if (isEn) "Tap to start" else "แตะเพื่อเริ่ม"
 
-    fun standbyWeightOnlyBtn(isEn: Boolean): String =
-        if (isEn) "Weight + BMI only (Pacemaker / Pregnancy)" else "ชั่งน้ำหนักอย่างเดียว (Pacemaker / ตั้งครรภ์)"
-
     fun standbyHistoryBtn(isEn: Boolean): String =
-        if (isEn) "See past results by phone" else "ดูผลย้อนหลังด้วยเบอร์มือถือ"
+        if (isEn) "See past results with your phone number" else "ดูผลย้อนหลังด้วยเบอร์มือถือ"
 
     fun cautionText(isEn: Boolean): String =
         if (isEn) {
-            "Caution: Do not run body-fat scan if you have a pacemaker, are pregnant, or have metal implants. Use Weight-only mode instead."
+            "Caution: not for people with a pacemaker, pregnant women, or anyone with metal implants. The scan uses a weak electric current."
         } else {
-            "ข้อควรระวัง: ห้ามใช้งานกับผู้ที่ใส่เครื่องกระตุ้นหัวใจ (Pacemaker) หญิงตั้งครรภ์ หรือมีโลหะดามในร่างกาย (เลือกชั่งน้ำหนักอย่างเดียวได้)"
+            "ข้อควรระวัง: ห้ามใช้ในผู้ที่ใส่เครื่องกระตุ้นหัวใจ (Pacemaker) หญิงตั้งครรภ์ และผู้ที่มีโลหะดามในร่างกาย เนื่องจากเครื่องใช้กระแสไฟฟ้าอ่อนในการตรวจวัด"
         }
 
     fun voiceCaption(isEn: Boolean, key: String): String = when (key) {

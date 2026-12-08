@@ -4,7 +4,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 class ManagedSerialPort(
-    private val portPath: String,
+    portPath: String,
     private val baudRate: Int,
     private val beforeOpen: () -> Unit = {},
     private val opener: SerialTransportOpener = DefaultSerialTransportOpener,
@@ -12,15 +12,34 @@ class ManagedSerialPort(
     private val mutex = Mutex()
 
     @Volatile
+    private var activePortPath: String = portPath.trim()
+
+    @Volatile
     private var transport: SerialTransport? = null
+
+    val currentPortPath: String
+        get() = activePortPath
 
     val isOpen: Boolean
         get() = transport?.isOpen == true
 
+    suspend fun updatePortPath(newPath: String) {
+        val normalized = newPath.trim()
+        mutex.withLock {
+            if (normalized != activePortPath) {
+                runCatching { transport?.close() }
+                transport = null
+                activePortPath = normalized
+            }
+        }
+    }
+
     suspend fun ensureOpen(): SerialTransport? = mutex.withLock {
+        val path = activePortPath
+        if (path.isBlank()) return null
         val current = transport
         if (current != null && current.isOpen) return current
-        val opened = opener(portPath, baudRate, beforeOpen)
+        val opened = opener(path, baudRate, beforeOpen)
         transport = opened
         opened
     }

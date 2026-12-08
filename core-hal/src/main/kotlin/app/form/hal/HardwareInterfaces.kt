@@ -27,6 +27,8 @@ interface ScaleDevice {
         startWeighing()
     suspend fun stopWeighing(): Boolean
     suspend fun resetStandby(): Boolean
+    /** Software reboot of the scale MCU (`5AA5068310000100FF`); requires empty platform (~8.3s boot). */
+    suspend fun restartMcu(): Boolean = false
     suspend fun syncRtc(
         epochMs: Long = System.currentTimeMillis(),
         timeZone: TimeZone = TimeZone.getDefault(),

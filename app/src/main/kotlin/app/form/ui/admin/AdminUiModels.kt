@@ -32,11 +32,12 @@ data class AdminHostIntents(
     val onRequestUsbPermission: () -> Unit,
     val onSwitchToForm: suspend () -> String,
     val onSwitchToLeka: () -> Unit,
-    val onLaunchBackupExport: () -> Unit,
+    val onLaunchBackupExport: (String?) -> Unit,
     val onLaunchBackupImport: (String, BackupConflictMode) -> Unit,
     val onOpenAndroidSettings: () -> Unit,
     val onOpenHardwareHarness: () -> Unit,
     val onExitToKiosk: () -> Unit,
+    val onExitToAndroid: () -> Unit = {},
 )
 
 data class AdminScanRow(

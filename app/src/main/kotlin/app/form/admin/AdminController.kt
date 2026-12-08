@@ -6,6 +6,7 @@ import app.form.audio.NoOpFormSoundPlayer
 import app.form.hal.BiaDevice
 import app.form.hal.BiaEvent
 import app.form.hal.ScaleDevice
+import app.form.hal.SerialPortDiscovery
 import app.form.hal.printer.EscPos58mmPrinter
 import app.form.hal.printer.EscPosBandEncoder
 import app.form.hal.printer.LanA4Printer
@@ -97,6 +98,7 @@ class DefaultAdminPrinterDiagnostics(
 
 data class AdminConsoleState(
     val thermalReady: Boolean? = null,
+    val detectedSerialPorts: List<String> = emptyList(),
     val usbPrinters: List<AdminUsbPrinterItem> = emptyList(),
     val biaHandshakeOk: Boolean? = null,
     val detectedBmhFw: String = "",
@@ -105,6 +107,7 @@ data class AdminConsoleState(
     val selfTestRunning: Boolean = false,
     val switchingToForm: Boolean = false,
     val tareRunning: Boolean = false,
+    val mcuRestarting: Boolean = false,
     val rtcSyncing: Boolean = false,
     val diagFeedback: String? = null,
     val printStatusText: String? = null,
@@ -176,9 +179,11 @@ class AdminController(
         scope.launch {
             val thermal = withContext(ioDispatcher) { printerDiagnostics.isThermalAvailable() }
             val usb = withContext(ioDispatcher) { printerDiagnostics.discoverUsbPrinters() }
+            val serialPorts = withContext(ioDispatcher) { SerialPortDiscovery.listAvailablePorts() }
             _state.update {
                 it.copy(
                     thermalReady = thermal,
+                    detectedSerialPorts = serialPorts,
                     usbPrinters = usb,
                     detectedBmhFw = cachedFirmwareProvider()
                         ?.takeIf { fw -> fw.isNotBlank() }
@@ -193,6 +198,72 @@ class AdminController(
                     _state.update { it.copy(detectedBmhFw = fw) }
                     saveSettings(settingsProvider().copy(bmhFirmwareVersion = fw))
                 }
+            }
+        }
+    }
+
+    fun autoDetectSerialPorts(isEn: Boolean) {
+        scope.launch {
+            val detected = withContext(ioDispatcher) { SerialPortDiscovery.autoDetect() }
+            val cur = settingsProvider()
+            val hasThermal = detected.thermalPortPath.isNotBlank()
+            saveSettings(
+                cur.copy(
+                    scalePortPath = detected.scalePortPath,
+                    biaPortPath = detected.biaPortPath,
+                    thermalPortPath = detected.thermalPortPath,
+                    enable58mmPrinter = if (hasThermal) cur.enable58mmPrinter else false,
+                    autoPrint58mm = if (hasThermal) cur.autoPrint58mm else false,
+                ),
+            )
+            val thermal = withContext(ioDispatcher) { printerDiagnostics.isThermalAvailable() }
+            val thermalLabel = detected.thermalPortPath.ifBlank { if (isEn) "None" else "ไม่มี" }
+            _state.update {
+                it.copy(
+                    thermalReady = thermal,
+                    detectedSerialPorts = detected.availablePorts,
+                    diagFeedback = if (isEn) {
+                        "Auto-detected ports · Scale=${detected.scalePortPath}, BIA=${detected.biaPortPath}, 58mm=$thermalLabel (${detected.availablePorts.size} /dev/tty* found)"
+                    } else {
+                        "ตรวจจับพอร์ตอัตโนมัติแล้ว · ตาชั่ง=${detected.scalePortPath}, BIA=${detected.biaPortPath}, สลิป 58mm=$thermalLabel (พบ ${detected.availablePorts.size} พอร์ต)"
+                    },
+                )
+            }
+        }
+    }
+
+    fun saveSerialPorts(
+        scalePort: String,
+        biaPort: String,
+        thermalPort: String,
+        isEn: Boolean,
+    ) {
+        scope.launch {
+            val cur = settingsProvider()
+            val cleanScale = scalePort.trim().ifEmpty { cur.effectiveScalePort }
+            val cleanBia = biaPort.trim().ifEmpty { cur.effectiveBiaPort }
+            val cleanThermal = thermalPort.trim()
+            val hasThermal = cleanThermal.isNotBlank()
+            saveSettings(
+                cur.copy(
+                    scalePortPath = cleanScale,
+                    biaPortPath = cleanBia,
+                    thermalPortPath = cleanThermal,
+                    enable58mmPrinter = if (hasThermal) cur.enable58mmPrinter else false,
+                    autoPrint58mm = if (hasThermal) cur.autoPrint58mm else false,
+                ),
+            )
+            val thermal = withContext(ioDispatcher) { printerDiagnostics.isThermalAvailable() }
+            val thermalLabel = cleanThermal.ifBlank { if (isEn) "None" else "ไม่มี" }
+            _state.update {
+                it.copy(
+                    thermalReady = thermal,
+                    diagFeedback = if (isEn) {
+                        "Saved serial ports · Scale=$cleanScale, BIA=$cleanBia, 58mm=$thermalLabel"
+                    } else {
+                        "บันทึกพอร์ตแล้ว · ตาชั่ง=$cleanScale, BIA=$cleanBia, สลิป 58mm=$thermalLabel"
+                    },
+                )
             }
         }
     }
@@ -455,6 +526,37 @@ class AdminController(
                 onCompleted()
             } finally {
                 _state.update { it.copy(tareRunning = false) }
+            }
+        }
+    }
+
+    fun runScaleMcuRestart(isEn: Boolean, onCompleted: () -> Unit) {
+        if (_state.value.mcuRestarting) return
+        scope.launch {
+            _state.update { it.copy(mcuRestarting = true) }
+            try {
+                val ok = withContext(ioDispatcher) { scaleDevice.restartMcu() }
+                if (ok) sound.playMeasureFinished() else sound.playHardwareError()
+                _state.update {
+                    it.copy(
+                        diagFeedback = if (ok) {
+                            if (isEn) {
+                                "Sent Scale MCU reboot (00FF) — allow ~8–10s to restart & re-zero (1 beep expected)."
+                            } else {
+                                "ส่งคำสั่งรีเซ็ตบอร์ดชั่ง (00FF) แล้ว — รอบอร์ดบูตและตั้งศูนย์ใหม่ ~8–10 วินาที (จะมีเสียงติ๊ด 1 ครั้ง)"
+                            }
+                        } else {
+                            if (isEn) {
+                                "Scale MCU reboot (00FF) failed — check /dev/ttyS9."
+                            } else {
+                                "ส่งคำสั่งรีเซ็ตบอร์ดชั่ง (00FF) ไม่สำเร็จ — ตรวจสอบพอร์ต /dev/ttyS9"
+                            }
+                        },
+                    )
+                }
+                onCompleted()
+            } finally {
+                _state.update { it.copy(mcuRestarting = false) }
             }
         }
     }

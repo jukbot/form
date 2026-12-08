@@ -35,10 +35,16 @@ import app.form.admin.AdminConsoleState
 import app.form.admin.AdminController
 import app.form.admin.AppSettings
 import app.form.admin.DeviceHardwareInfo
+import app.form.admin.PortOwnerApp
 import app.form.audio.LocalFormSound
 import app.form.model.UnitFormatter
+import app.form.power.BoardWatchdogStatus
+import app.form.power.LockTaskAvailability
+import app.form.power.LockTaskController
+import app.form.power.LockTaskStatus
 import app.form.power.PowerStatus
 import app.form.power.PowerTier
+import app.form.power.WatchdogRecoveryMode
 import app.form.theme.FormColors
 import app.form.ui.kit.FormIcons
 import app.form.ui.kit.FormPrimaryButton
@@ -58,9 +64,12 @@ fun AdminDeviceTab(
     lastCrashLog: String?,
     hostIntents: AdminHostIntents,
     onOpenChangePin: () -> Unit,
+    boardWatchdogStatus: BoardWatchdogStatus = BoardWatchdogStatus(isReleaseBuild = !BuildConfig.DEBUG),
+    lockTaskStatus: LockTaskStatus = LockTaskStatus(),
 ) {
     val console by controller.state.collectAsState()
     var showTareConfirm by remember { mutableStateOf(false) }
+    var showMcuRestartConfirm by remember { mutableStateOf(false) }
 
     val deviceModel = remember { DeviceHardwareInfo.currentDeviceModel() }
     val manufacturer = remember { DeviceHardwareInfo.currentManufacturer() }
@@ -95,6 +104,10 @@ fun AdminDeviceTab(
             standingOnScale = standingOnScale,
             liveWeightKg = liveWeightKg,
             console = console,
+            onAutoDetectPorts = { controller.autoDetectSerialPorts(isEn) },
+            onSavePorts = { scale, bia, thermal ->
+                controller.saveSerialPorts(scale, bia, thermal, isEn)
+            },
         )
 
         AdminElectrodeSelfTestCard(
@@ -108,19 +121,43 @@ fun AdminDeviceTab(
             isEn = isEn,
             settings = settings,
             switchingToForm = console.switchingToForm,
+            lockTaskStatus = lockTaskStatus,
             onSwitchToForm = { controller.switchToForm(hostIntents.onSwitchToForm) },
             onSwitchToLeka = hostIntents.onSwitchToLeka,
+            onToggleLockTask = { enabled ->
+                controller.updateSettings(settings.copy(lockTaskModeEnabled = enabled))
+            },
+            onExitToAndroid = hostIntents.onExitToAndroid,
+            onOpenAndroidSettings = hostIntents.onOpenAndroidSettings,
         )
 
         AdminScaleBiaCommandsCard(
             isEn = isEn,
             rtcSyncing = console.rtcSyncing,
+            mcuRestarting = console.mcuRestarting,
             onScaleStart = controller::sendScaleStart,
             onScaleStop = controller::sendScaleStop,
             onBiaHandshake = controller::runBiaHandshakeAndFw,
             onClockCheck = { controller.runClockCheck(isEn) },
             onRtcSync = { controller.runRtcSync(isEn) },
+            onRequestMcuRestart = { showMcuRestartConfirm = true },
             onOpenHardwareHarness = hostIntents.onOpenHardwareHarness,
+        )
+
+        AdminBoardWatchdogCard(
+            isEn = isEn,
+            settings = settings,
+            status = boardWatchdogStatus,
+            onToggle = { enabled ->
+                controller.updateSettings(settings.copy(hardwareWatchdogEnabled = enabled))
+            },
+        )
+
+        AdminPowerSaveCard(
+            isEn = isEn,
+            settings = settings,
+            powerStatus = powerStatus,
+            onUpdateSettings = controller::updateSettings,
         )
 
         AdminAboutDeviceCard(
@@ -152,6 +189,20 @@ fun AdminDeviceTab(
             onDismiss = { showTareConfirm = false },
             onConfirmTare = {
                 controller.runScaleTare(isEn) { showTareConfirm = false }
+            },
+        )
+    }
+
+    if (showMcuRestartConfirm) {
+        AdminMcuRestartConfirmDialog(
+            isEn = isEn,
+            settings = settings,
+            standingOnScale = standingOnScale,
+            liveWeightKg = liveWeightKg,
+            mcuRestarting = console.mcuRestarting,
+            onDismiss = { showMcuRestartConfirm = false },
+            onConfirmRestart = {
+                controller.runScaleMcuRestart(isEn) { showMcuRestartConfirm = false }
             },
         )
     }
@@ -321,17 +372,44 @@ private fun AdminPortHealthCard(
     standingOnScale: Boolean,
     liveWeightKg: Double,
     console: AdminConsoleState,
+    onAutoDetectPorts: () -> Unit,
+    onSavePorts: (scalePort: String, biaPort: String, thermalPort: String) -> Unit,
 ) {
     val usbCount = console.usbPrinters.size
+    var showPortConfig by remember { mutableStateOf(false) }
+    var scaleDraft by remember(settings.effectiveScalePort) { mutableStateOf(settings.effectiveScalePort) }
+    var biaDraft by remember(settings.effectiveBiaPort) { mutableStateOf(settings.effectiveBiaPort) }
+    var thermalDraft by remember(settings.effectiveThermalPort) { mutableStateOf(settings.effectiveThermalPort) }
+
+    val thermalDisplay = settings.effectiveThermalPort.ifBlank {
+        if (isEn) "None" else "ไม่มี"
+    }
+
     FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
-        Text(
-            text = if (isEn) "Live Hardware Ports" else "สถานะพอร์ตฮาร์ดแวร์สด",
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold,
-            color = FormColors.CharcoalInk,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (isEn) "Live Hardware Ports" else "สถานะพอร์ตฮาร์ดแวร์สด",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier.weight(1f),
+            )
+            FormSecondaryButton(
+                text = if (showPortConfig) {
+                    if (isEn) "Hide Setup" else "ซ่อนตั้งค่า"
+                } else {
+                    if (isEn) "Configure" else "ตั้งค่าพอร์ต"
+                },
+                minHeight = 40.dp,
+                onClick = { showPortConfig = !showPortConfig },
+            )
+        }
         PortHealthRow(
-            title = if (isEn) "Weight Scale (/dev/ttyS9)" else "แท่นชั่งน้ำหนัก (/dev/ttyS9)",
+            title = if (isEn) "Weight Scale (${settings.effectiveScalePort})" else "แท่นชั่งน้ำหนัก (${settings.effectiveScalePort})",
             detail = if (standingOnScale) {
                 "${if (isEn) "Standing" else "มีคนยืน"} · ${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}"
             } else {
@@ -342,7 +420,7 @@ private fun AdminPortHealthCard(
         )
         HorizontalDivider(color = FormColors.DividerWarm)
         PortHealthRow(
-            title = if (isEn) "8-Point BIA (/dev/ttyS7)" else "โมดูลไขมัน 8 จุด (/dev/ttyS7)",
+            title = if (isEn) "8-Point BIA (${settings.effectiveBiaPort})" else "โมดูลไขมัน 8 จุด (${settings.effectiveBiaPort})",
             detail = when (console.biaHandshakeOk) {
                 true -> "AA 05 B0 00 A1 OK"
                 false -> if (isEn) "No ACK" else "ไม่ตอบสนอง"
@@ -358,10 +436,88 @@ private fun AdminPortHealthCard(
         HorizontalDivider(color = FormColors.DividerWarm)
         PortHealthRow(
             title = if (isEn) "Printers (58mm / USB A4)" else "เครื่องพิมพ์ (58mm / USB A4)",
-            detail = "/dev/ttyS5=${if (console.thermalReady == true) "OK" else "N/A"} · USB A4=$usbCount",
+            detail = if (settings.hasThermalPort) {
+                "$thermalDisplay=${if (console.thermalReady == true) "OK" else "N/A"} · USB A4=$usbCount"
+            } else {
+                "${if (isEn) "58mm=None" else "สลิป 58mm=ไม่มี"} · USB A4=$usbCount"
+            },
             badge = if (console.thermalReady == true || usbCount > 0) "DETECTED" else "NONE",
             highlight = console.thermalReady == true || usbCount > 0,
         )
+
+        if (showPortConfig) {
+            HorizontalDivider(color = FormColors.YellowBorder, modifier = Modifier.padding(vertical = 4.dp))
+            Text(
+                text = if (isEn) {
+                    "Serial Port Mapping (ZC-356 / Raspberry Pi 5 / USB-Serial)"
+                } else {
+                    "ตั้งค่าพอร์ต Serial (รองรับ ZC-356 / Pi 5 / USB-Serial)"
+                },
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+            )
+            val detectedSummary = if (console.detectedSerialPorts.isEmpty()) {
+                if (isEn) "Detected /dev/tty*: none" else "พอร์ตที่พบในเครื่อง: ไม่พบ"
+            } else {
+                val prefix = if (isEn) "Detected: " else "พอร์ตที่พบ: "
+                prefix + console.detectedSerialPorts.take(8).joinToString(", ")
+            }
+            Text(
+                text = detectedSummary,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.5.sp,
+                color = FormColors.InkMuted,
+            )
+            OutlinedTextField(
+                value = scaleDraft,
+                onValueChange = { scaleDraft = it },
+                label = { Text(if (isEn) "Scale Port (e.g. /dev/ttyS9 or /dev/ttyUSB0)" else "พอร์ตตาชั่ง (เช่น /dev/ttyS9 หรือ /dev/ttyUSB0)") },
+                colors = formOutlinedFieldColors(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = biaDraft,
+                onValueChange = { biaDraft = it },
+                label = { Text(if (isEn) "BIA Port (e.g. /dev/ttyS7 or /dev/ttyUSB1)" else "พอร์ต BIA (เช่น /dev/ttyS7 หรือ /dev/ttyUSB1)") },
+                colors = formOutlinedFieldColors(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = thermalDraft,
+                onValueChange = { thermalDraft = it },
+                label = { Text(if (isEn) "58mm Thermal Port (leave blank if not installed)" else "พอร์ตเครื่องพิมพ์ 58mm (เว้นว่าง = ไม่มีเครื่องพิมพ์สลิป)") },
+                placeholder = { Text(if (isEn) "None" else "ไม่มีเครื่องพิมพ์สลิป") },
+                colors = formOutlinedFieldColors(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FormSecondaryButton(
+                    text = if (isEn) "Auto-Detect" else "ตรวจจับอัตโนมัติ",
+                    modifier = Modifier.weight(1f),
+                    minHeight = 52.dp,
+                    onClick = onAutoDetectPorts,
+                )
+                FormSecondaryButton(
+                    text = if (isEn) "No 58mm" else "ไม่มี 58mm",
+                    modifier = Modifier.weight(0.9f),
+                    minHeight = 52.dp,
+                    onClick = {
+                        thermalDraft = ""
+                        onSavePorts(scaleDraft, biaDraft, "")
+                    },
+                )
+                FormPrimaryButton(
+                    text = if (isEn) "Save" else "บันทึก",
+                    modifier = Modifier.weight(0.9f),
+                    minHeight = 52.dp,
+                    onClick = { onSavePorts(scaleDraft, biaDraft, thermalDraft) },
+                )
+            }
+        }
     }
 }
 
@@ -420,16 +576,43 @@ private fun AdminPortHandoffCard(
     isEn: Boolean,
     settings: AppSettings,
     switchingToForm: Boolean,
+    lockTaskStatus: LockTaskStatus,
     onSwitchToForm: () -> Unit,
     onSwitchToLeka: () -> Unit,
+    onToggleLockTask: (Boolean) -> Unit,
+    onExitToAndroid: () -> Unit,
+    onOpenAndroidSettings: () -> Unit,
 ) {
+    val lockBadgeText = when {
+        lockTaskStatus.availability == LockTaskAvailability.OS_UNSUPPORTED ->
+            if (isEn) "OS UNSUPPORTED" else "OS ไม่รองรับ"
+        lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER ->
+            if (isEn) "NEEDS DEVICE OWNER" else "ยังไม่ตั้ง Device Owner"
+        lockTaskStatus.isActive ->
+            if (isEn) "LOCKED" else "ล็อกอยู่"
+        settings.preferredOwner != PortOwnerApp.FORM ->
+            if (isEn) "PAUSED (LEKA)" else "พักชั่วคราว (LEKA)"
+        else ->
+            if (isEn) "READY (OFF)" else "พร้อมใช้ (ปิดอยู่)"
+    }
+    val lockBadgeBg = when {
+        lockTaskStatus.isActive -> FormColors.YellowPrimary
+        lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER -> FormColors.YellowSoft
+        else -> FormColors.CreamSoft
+    }
+    val lockBadgeColor = when {
+        lockTaskStatus.isActive -> FormColors.SuccessGreen
+        lockTaskStatus.availability == LockTaskAvailability.OS_UNSUPPORTED -> FormColors.InkMuted
+        else -> FormColors.CharcoalInk
+    }
+
     FormSurfaceCard(
         cornerRadius = 22.dp,
         padding = PaddingValues(18.dp),
         borderStroke = BorderStroke(2.dp, FormColors.CharcoalInk),
     ) {
         Text(
-            text = if (isEn) "Primary Kiosk App & Serial Ports" else "แอพหลัก & การควบคุมพอร์ต (FORM <-> LEKA)",
+            text = if (isEn) "Kiosk Mode, LockTask & Serial Ports" else "โหมด Kiosk, LockTask & พอร์ตหลัก (FORM <-> LEKA)",
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
             color = FormColors.CharcoalInk,
@@ -465,6 +648,108 @@ private fun AdminPortHandoffCard(
                 onClick = onSwitchToLeka,
             )
         }
+
+        HorizontalDivider(color = FormColors.YellowBorder, modifier = Modifier.padding(vertical = 4.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (isEn) "Android LockTask Mode" else "Android LockTask Mode (ล็อกหน้า Kiosk)",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = lockBadgeText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = lockBadgeColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(lockBadgeBg)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+
+        AdminSwitchRow(
+            title = if (isEn) "Enable LockTask Kiosk Lock" else "เปิดใช้งาน LockTask ล็อกหน้าจอ",
+            subtitle = if (isEn) {
+                "Standard AOSP/LineageOS/Emteria kiosk lock · hides Home, Recents & Status Bar without root"
+            } else {
+                "ล็อกตู้มาตรฐาน Android (AOSP / LineageOS / Emteria) · ซ่อนปุ่ม Home, Recents และแถบสถานะโดยไม่ต้อง Root"
+            },
+            checked = lockTaskStatus.canControlLockTask && settings.lockTaskModeEnabled,
+            enabled = lockTaskStatus.canControlLockTask,
+            onCheckedChange = onToggleLockTask,
+        )
+
+        val lockDetailText = when (lockTaskStatus.availability) {
+            LockTaskAvailability.OS_UNSUPPORTED -> if (isEn) {
+                "OS check: Not supported on this ROM (missing android.software.device_admin / DevicePolicyManager). FORM will continue using Default Launcher + Immersive mode."
+            } else {
+                "ตรวจ OS แล้ว: ROM นี้ไม่รองรับ Device Admin / LockTask Mode (ไม่มี android.software.device_admin) — ระบบจะใช้ Default Launcher + โหมดเต็มจอแทน"
+            }
+            LockTaskAvailability.NEEDS_DEVICE_OWNER -> if (isEn) {
+                "OS check: Supported (API ${lockTaskStatus.apiLevel}), but FORM is not provisioned as Device Owner yet. Run once on a clean device:"
+            } else {
+                "ตรวจ OS แล้ว: รองรับ (API ${lockTaskStatus.apiLevel}) แต่ยังไม่ได้ตั้ง FORM เป็น Device Owner — รันคำสั่งนี้ครั้งเดียวตอนเตรียมเครื่อง:"
+            }
+            LockTaskAvailability.READY -> if (lockTaskStatus.isActive) {
+                if (isEn) {
+                    "OS check: Supported & Locked · Automatically pauses when opening Android Settings, Backup picker, Print, or switching to LEKA."
+                } else {
+                    "ตรวจ OS แล้ว: รองรับและล็อกอยู่ · ระบบจะพักการล็อกให้อัตโนมัติเมื่อเปิด Android Settings, สำรองข้อมูล, พิมพ์ หรือสลับไป LEKA"
+                }
+            } else {
+                if (isEn) {
+                    "OS check: Supported (Device Owner ready) · LockTask is currently OFF. Toggle ON to lock the kiosk screen."
+                } else {
+                    "ตรวจ OS แล้ว: รองรับ (พร้อมใช้งานในสิทธิ์ Device Owner) · ตอนนี้ปิดอยู่ เปิดสวิตช์ด้านบนเพื่อล็อกหน้าตู้"
+                }
+            }
+        }
+        Text(
+            text = lockDetailText,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = FormColors.InkMuted,
+        )
+
+        if (lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER) {
+            Text(
+                text = LockTaskController.PROVISION_ADB_COMMAND,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(FormColors.CreamSoft)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FormSecondaryButton(
+                text = if (isEn) "Exit to Android" else "ออกสู่หน้า Android",
+                icon = FormIcons.ExitDoor,
+                modifier = Modifier.weight(1.1f),
+                minHeight = 52.dp,
+                onClick = onExitToAndroid,
+            )
+            FormSecondaryButton(
+                text = if (isEn) "Android Settings" else "ตั้งค่า Android",
+                icon = FormIcons.Settings,
+                modifier = Modifier.weight(1f),
+                minHeight = 52.dp,
+                onClick = onOpenAndroidSettings,
+            )
+        }
     }
 }
 
@@ -472,11 +757,13 @@ private fun AdminPortHandoffCard(
 private fun AdminScaleBiaCommandsCard(
     isEn: Boolean,
     rtcSyncing: Boolean,
+    mcuRestarting: Boolean,
     onScaleStart: () -> Unit,
     onScaleStop: () -> Unit,
     onBiaHandshake: () -> Unit,
     onClockCheck: () -> Unit,
     onRtcSync: () -> Unit,
+    onRequestMcuRestart: () -> Unit,
     onOpenHardwareHarness: () -> Unit,
 ) {
     FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
@@ -527,12 +814,234 @@ private fun AdminScaleBiaCommandsCard(
             )
         }
         FormSecondaryButton(
+            text = when {
+                mcuRestarting && isEn -> "Resetting Scale MCU (00FF)..."
+                mcuRestarting -> "กำลังรีเซ็ตบอร์ดชั่ง (00FF)..."
+                isEn -> "Reset Scale MCU (00FF)"
+                else -> "รีเซ็ตบอร์ดชั่ง (Reset Scale MCU · 00FF)"
+            },
+            icon = FormIcons.Reset,
+            enabled = !mcuRestarting,
+            modifier = Modifier.fillMaxWidth(),
+            minHeight = 54.dp,
+            onClick = onRequestMcuRestart,
+        )
+        Text(
+            text = if (isEn) {
+                "Watchdog heartbeat (00EE) runs every 6s; auto-recovery sends 00FF if MCU stays silent >60s on an empty platform."
+            } else {
+                "ระบบส่ง heartbeat (00EE) ทุก 6 วิ และใช้ 00FF เป็น auto-recovery อัตโนมัติเมื่อบอร์ดชั่งเงียบเกิน 60 วิ (เฉพาะตอนแท่นว่าง)"
+            },
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = FormColors.InkMuted,
+        )
+        FormSecondaryButton(
             text = if (isEn) "Open Hardware Harness" else "เปิด Hardware Harness",
             icon = FormIcons.Device,
             modifier = Modifier.fillMaxWidth(),
             minHeight = 54.dp,
             onClick = onOpenHardwareHarness,
         )
+    }
+}
+
+@Composable
+private fun AdminBoardWatchdogCard(
+    isEn: Boolean,
+    settings: AppSettings,
+    status: BoardWatchdogStatus,
+    onToggle: (Boolean) -> Unit,
+) {
+    val badgeText = when {
+        !settings.hardwareWatchdogEnabled -> "OFF"
+        !status.isReleaseBuild -> if (isEn) "DEBUG STANDBY" else "รอโหมด RELEASE"
+        settings.preferredOwner != PortOwnerApp.FORM -> if (isEn) "PAUSED (LEKA)" else "พักชั่วคราว (LEKA)"
+        status.isArmed -> if (isEn) "ARMED (RELEASE)" else "ทำงานอยู่ (RELEASE)"
+        else -> "STANDBY"
+    }
+    val badgeBg = when {
+        status.isArmed -> FormColors.YellowPrimary
+        settings.hardwareWatchdogEnabled && !status.isReleaseBuild -> FormColors.YellowSoft
+        else -> FormColors.CreamSoft
+    }
+    val badgeTextColor = when {
+        status.isArmed -> FormColors.SuccessGreen
+        else -> FormColors.CharcoalInk
+    }
+
+    FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (isEn) "Android Kiosk Watchdog" else "Watchdog มาตรฐาน Android (กันแอป/เครื่องค้าง)",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = badgeText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = badgeTextColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeBg)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+
+        AdminSwitchRow(
+            title = if (isEn) "Enable Freeze Watchdog" else "เปิดใช้งาน Watchdog ตรวจจับแอปค้าง",
+            subtitle = if (isEn) {
+                "Vendor-neutral (AOSP / LineageOS / Emteria / ZC) · pings UI thread every 5s, recovers after 30s freeze (Release only)"
+            } else {
+                "มาตรฐาน Android ไม่ผูกติดยี่ห้อบอร์ด · เช็ก UI ทุก 5 วิ และกู้คืนอัตโนมัติเมื่อค้างเกิน 30 วิ (ทำงานเฉพาะโหมด Release)"
+            },
+            checked = settings.hardwareWatchdogEnabled,
+            onCheckedChange = onToggle,
+        )
+
+        val recoveryLabel = when (status.recoveryMode) {
+            WatchdogRecoveryMode.DEVICE_OWNER_REBOOT ->
+                if (isEn) "Device Owner Reboot" else "รีบูตเครื่องผ่าน Device Owner"
+            WatchdogRecoveryMode.PROCESS_RESTART ->
+                if (isEn) "App Restart + HOME Launcher" else "รีสตาร์ตแอป + HOME Launcher"
+        }
+        val kernelLabel = if (status.kernelWatchdogPresent) {
+            if (isEn) "/dev/watchdog detected" else "พบ /dev/watchdog ในเคอร์เนล"
+        } else {
+            if (isEn) "/dev/watchdog not exposed" else "ไม่พบ /dev/watchdog"
+        }
+
+        val detailText = when {
+            !status.isReleaseBuild -> if (isEn) {
+                "Debug build — watchdog recovery is safety-disabled so ADB debugging never triggers reboots. Recovery mode: $recoveryLabel · Kernel: $kernelLabel."
+            } else {
+                "ตอนนี้เป็น Debug build — พักการกู้คืนอัตโนมัติเพื่อไม่ให้รบกวนการพัฒนา/ADB · โหมดกู้คืน: $recoveryLabel · เคอร์เนล: $kernelLabel"
+            }
+            status.isArmed -> if (isEn) {
+                "Active on Release build · UI heartbeat OK (pings: ${status.feedCount}) · Recovery: $recoveryLabel · Kernel: $kernelLabel."
+            } else {
+                "ทำงานอยู่บน Release build · UI ตอบสนองปกติ (จำนวนครั้ง: ${status.feedCount}) · โหมดกู้คืน: $recoveryLabel · เคอร์เนล: $kernelLabel"
+            }
+            else -> if (isEn) {
+                "Freeze watchdog is paused. Enable to protect unattended kiosks · Recovery: $recoveryLabel · Kernel: $kernelLabel."
+            } else {
+                "ปิด Watchdog ชั่วคราว — เปิดไว้เมื่อตั้งตู้ใช้งานจริง · โหมดกู้คืน: $recoveryLabel · เคอร์เนล: $kernelLabel"
+            }
+        }
+        Text(
+            text = detailText,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = FormColors.InkMuted,
+        )
+    }
+}
+
+@Composable
+private fun AdminPowerSaveCard(
+    isEn: Boolean,
+    settings: AppSettings,
+    powerStatus: PowerStatus,
+    onUpdateSettings: (AppSettings) -> Unit,
+) {
+    FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (isEn) "Display Power Save & Night Schedule" else "ประหยัดพลังงานหน้าจอ & ตารางกลางคืน",
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "${(powerStatus.appliedBrightnessFraction * 100).toInt()}%",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (settings.dimTimeoutSec > 0) FormColors.YellowSoft else FormColors.CreamSoft)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+        PowerSaveTimeoutSelector(
+            isEn = isEn,
+            dimTimeoutSec = settings.dimTimeoutSec,
+            dimBrightnessPct = settings.dimBrightnessPct,
+            onSelectTimeoutSec = { sec ->
+                onUpdateSettings(
+                    settings.copy(
+                        dimTimeoutSec = sec,
+                        deepIdleTimeoutSec = if (sec > 0) maxOf(settings.deepIdleTimeoutSec, sec + 300) else settings.deepIdleTimeoutSec,
+                    ),
+                )
+            },
+        )
+
+        Text(
+            text = if (isEn) "Dim Brightness: ${settings.dimBrightnessPct}%" else "ความสว่างช่วงพักจอ: ${settings.dimBrightnessPct}%",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = FormColors.CharcoalInk,
+        )
+        OptionChipRow(
+            options = listOf(20, 50, 80),
+            selected = settings.dimBrightnessPct,
+            labelOf = { "$it%" },
+            onSelect = { pct -> onUpdateSettings(settings.copy(dimBrightnessPct = pct)) },
+        )
+
+        if (settings.dimTimeoutSec > 0) {
+            Text(
+                text = if (isEn) "Deep Idle (1%) After: ${settings.deepIdleTimeoutSec / 60} min" else "เข้าโหมดหลับลึก (1%) หลัง: ${settings.deepIdleTimeoutSec / 60} นาที",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = FormColors.CharcoalInk,
+            )
+            OptionChipRow(
+                options = listOf(300, 600, 900, 1800),
+                selected = settings.deepIdleTimeoutSec,
+                labelOf = { "${it / 60}m" },
+                onSelect = { sec -> onUpdateSettings(settings.copy(deepIdleTimeoutSec = sec)) },
+            )
+
+            AdminSwitchRow(
+                title = if (isEn) "Night Deep-Idle (${settings.nightStartHour}:00–${settings.nightEndHour}:00)" else "โหมดกลางคืนอัตโนมัติ (${settings.nightStartHour}:00–${settings.nightEndHour}:00)",
+                subtitle = if (isEn) "Dims to 1% automatically during closed hours" else "หรี่หน้าจอเหลือ 1% นอกเวลาเปิดให้บริการ",
+                checked = settings.nightScheduleEnabled,
+                onCheckedChange = { onUpdateSettings(settings.copy(nightScheduleEnabled = it)) },
+            )
+
+            if (settings.nightScheduleEnabled) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HourStepperBox(
+                        label = if (isEn) "Start" else "เริ่ม",
+                        hour = settings.nightStartHour,
+                        onMinus = { onUpdateSettings(settings.copy(nightStartHour = (settings.nightStartHour + 23) % 24)) },
+                        onPlus = { onUpdateSettings(settings.copy(nightStartHour = (settings.nightStartHour + 1) % 24)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    HourStepperBox(
+                        label = if (isEn) "End" else "สิ้นสุด",
+                        hour = settings.nightEndHour,
+                        onMinus = { onUpdateSettings(settings.copy(nightEndHour = (settings.nightEndHour + 23) % 24)) },
+                        onPlus = { onUpdateSettings(settings.copy(nightEndHour = (settings.nightEndHour + 1) % 24)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -620,7 +1129,11 @@ private fun AdminAboutDeviceCard(
             color = FormColors.InkMuted,
         )
         Text(
-            text = "Tier: ${powerStatus.tier.labelTh} · Brightness ${(powerStatus.appliedBrightnessFraction * 100).toInt()}% · Dim ${powerStatus.dimTimeoutSec}s / Deep ${powerStatus.deepIdleTimeoutSec}s",
+            text = if (powerStatus.dimTimeoutSec <= 0) {
+                "Tier: ${powerStatus.tier.labelTh} · Brightness ${(powerStatus.appliedBrightnessFraction * 100).toInt()}% · Auto-Dim OFF"
+            } else {
+                "Tier: ${powerStatus.tier.labelTh} · Brightness ${(powerStatus.appliedBrightnessFraction * 100).toInt()}% · Dim ${powerStatus.dimTimeoutSec}s (${powerStatus.dimBrightnessPct}%) / Deep ${powerStatus.deepIdleTimeoutSec}s"
+            },
             fontSize = 14.sp,
             color = FormColors.InkSecondary,
         )
@@ -759,6 +1272,100 @@ private fun AdminTareConfirmDialog(
                     modifier = Modifier.weight(1.3f),
                     minHeight = 56.dp,
                     onClick = onConfirmTare,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminMcuRestartConfirmDialog(
+    isEn: Boolean,
+    settings: AppSettings,
+    standingOnScale: Boolean,
+    liveWeightKg: Double,
+    mcuRestarting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmRestart: () -> Unit,
+) {
+    val sound = LocalFormSound.current
+    LaunchedEffect(Unit) {
+        sound.playUserError()
+    }
+    Dialog(
+        onDismissRequest = { if (!mcuRestarting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        FormSurfaceCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            cornerRadius = 24.dp,
+            padding = PaddingValues(20.dp),
+            borderStroke = BorderStroke(2.dp, FormColors.CharcoalInk),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = FormIcons.WarningFilled,
+                    contentDescription = null,
+                    tint = FormColors.CharcoalInk,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = if (isEn) "Reset Scale MCU (00FF)?" else "ยืนยันรีเซ็ตบอร์ดชั่ง (00FF)?",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FormColors.CharcoalInk,
+                )
+            }
+
+            FormWarningBanner(
+                text = if (isEn) {
+                    "Command 5AA5 06 83 1000 01 00FF performs a full software reboot of the A70 scale MCU (/dev/ttyS9).\n" +
+                        "• Takes ~8–10 seconds to reboot & auto-zero (1 buzzer beep expected).\n" +
+                        "• Platform MUST be completely empty — standing on it during reboot will zero-tare the load incorrectly."
+                } else {
+                    "คำสั่ง 5AA5 06 83 1000 01 00FF จะสั่งรีบูตบอร์ดชั่งน้ำหนัก A70 MCU (/dev/ttyS9) ใหม่ทั้งหมด (ใช้เมื่อตาชั่งค้างหรือไม่ตอบสนอง)\n" +
+                        "• บอร์ดจะใช้เวลาบูตและตั้งศูนย์ใหม่ ~8–10 วินาที และมีเสียงติ๊ด 1 ครั้ง (ระหว่างนี้จะชั่งไม่ได้)\n" +
+                        "• ห้ามมีคนยืนหรือมีของวางบนแท่นชั่ง มิฉะนั้นบอร์ดจะจำน้ำหนักนั้นเป็น 0.0 kg"
+                },
+                icon = FormIcons.Warning,
+            )
+
+            if (standingOnScale || liveWeightKg >= 1.0) {
+                Text(
+                    text = if (isEn) {
+                        "Load detected on scale (${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}) — step off before resetting!"
+                    } else {
+                        "ตรวจพบน้ำหนักบนแท่นขณะนี้ (${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}) — กรุณาเคลียร์แท่นให้ว่างก่อนกดรีเซ็ต!"
+                    },
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FormColors.Danger,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FormSecondaryButton(
+                    text = if (isEn) "Cancel" else "ยกเลิก",
+                    enabled = !mcuRestarting,
+                    modifier = Modifier.weight(1f),
+                    minHeight = 56.dp,
+                    onClick = onDismiss,
+                )
+                FormPrimaryButton(
+                    text = if (isEn) "Reset MCU (00FF)" else "รีเซ็ตบอร์ดชั่ง (00FF)",
+                    loading = mcuRestarting,
+                    icon = FormIcons.Reset,
+                    modifier = Modifier.weight(1.3f),
+                    minHeight = 56.dp,
+                    onClick = onConfirmRestart,
                 )
             }
         }

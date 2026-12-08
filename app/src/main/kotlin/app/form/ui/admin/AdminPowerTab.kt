@@ -3,7 +3,6 @@ package app.form.ui.admin
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,80 +53,6 @@ fun AdminResetTab(
             )
         }
 
-        // Power & Night Dimming Schedule (full controls matching AppSettings)
-        FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
-            Text(
-                text = if (isEn) "Idle Power & Night Schedule" else "ตั้งค่าพักจอ Idle & ตารางกลางคืน",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = FormColors.CharcoalInk,
-            )
-
-            Text(
-                text = if (isEn) "Dim After: ${settings.dimTimeoutSec}s" else "หรี่หน้าจอหลังไม่มีคนแตะ: ${settings.dimTimeoutSec} วิ",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            OptionChipRow(
-                options = listOf(60, 180, 300, 600),
-                selected = settings.dimTimeoutSec,
-                labelOf = { "${it}s" },
-                onSelect = { sec ->
-                    onUpdateSettings(settings.copy(dimTimeoutSec = sec, deepIdleTimeoutSec = maxOf(settings.deepIdleTimeoutSec, sec)))
-                },
-            )
-
-            Text(
-                text = if (isEn) "Dim Brightness: ${settings.dimBrightnessPct}%" else "ความสว่างช่วงพักจอ: ${settings.dimBrightnessPct}%",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            OptionChipRow(
-                options = listOf(20, 50, 80),
-                selected = settings.dimBrightnessPct,
-                labelOf = { "$it%" },
-                onSelect = { pct -> onUpdateSettings(settings.copy(dimBrightnessPct = pct)) },
-            )
-
-            Text(
-                text = if (isEn) "Deep Idle After: ${settings.deepIdleTimeoutSec}s" else "เข้าโหมดหลับลึก (1%) หลัง: ${settings.deepIdleTimeoutSec} วิ",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            OptionChipRow(
-                options = listOf(300, 600, 900, 1800),
-                selected = settings.deepIdleTimeoutSec,
-                labelOf = { "${it / 60}m" },
-                onSelect = { sec -> onUpdateSettings(settings.copy(deepIdleTimeoutSec = sec)) },
-            )
-
-            AdminSwitchRow(
-                title = if (isEn) "Night Deep-Idle (${settings.nightStartHour}:00–${settings.nightEndHour}:00)" else "โหมดกลางคืนอัตโนมัติ (${settings.nightStartHour}:00–${settings.nightEndHour}:00)",
-                subtitle = if (isEn) "Dims to 1% automatically during closed hours" else "หรี่หน้าจอเหลือ 1% นอกเวลาเปิดให้บริการ",
-                checked = settings.nightScheduleEnabled,
-                onCheckedChange = { onUpdateSettings(settings.copy(nightScheduleEnabled = it)) },
-            )
-
-            if (settings.nightScheduleEnabled) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HourStepperBox(
-                        label = if (isEn) "Start" else "เริ่ม",
-                        hour = settings.nightStartHour,
-                        onMinus = { onUpdateSettings(settings.copy(nightStartHour = (settings.nightStartHour + 23) % 24)) },
-                        onPlus = { onUpdateSettings(settings.copy(nightStartHour = (settings.nightStartHour + 1) % 24)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HourStepperBox(
-                        label = if (isEn) "End" else "สิ้นสุด",
-                        hour = settings.nightEndHour,
-                        onMinus = { onUpdateSettings(settings.copy(nightEndHour = (settings.nightEndHour + 23) % 24)) },
-                        onPlus = { onUpdateSettings(settings.copy(nightEndHour = (settings.nightEndHour + 1) % 24)) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-
         // 2-step Settings Reset (keeps printers OFF by default)
         FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
             Text(
@@ -166,4 +91,67 @@ fun AdminResetTab(
             )
         }
     }
+}
+
+@Composable
+internal fun PowerSaveTimeoutSelector(
+    isEn: Boolean,
+    dimTimeoutSec: Int,
+    dimBrightnessPct: Int,
+    onSelectTimeoutSec: (Int) -> Unit,
+) {
+    val activeLabel = when {
+        dimTimeoutSec <= 0 -> if (isEn) "Off (No Auto-Dim)" else "ปิด (ไม่ Auto-Dim)"
+        dimTimeoutSec < 60 -> if (isEn) "${dimTimeoutSec}s" else "$dimTimeoutSec วิ"
+        else -> {
+            val mins = dimTimeoutSec / 60
+            if (isEn) "$mins min" else "$mins นาที"
+        }
+    }
+    Text(
+        text = if (isEn) "Power Save Timeout: $activeLabel" else "Power Save Timeout (หรี่จออัตโนมัติ): $activeLabel",
+        fontSize = 15.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = FormColors.CharcoalInk,
+    )
+    Text(
+        text = if (dimTimeoutSec <= 0) {
+            if (isEn) {
+                "Auto-dim is disabled — screen stays at 100% brightness continuously."
+            } else {
+                "ปิดการหรี่จออัตโนมัติ — หน้าจอจะสว่าง 100% ตลอดเวลา"
+            }
+        } else {
+            if (isEn) {
+                "Dims brightness to $dimBrightnessPct% after $activeLabel with nobody standing or touching the screen. Wakes to 100% instantly on touch or step-on."
+            } else {
+                "ลดความสว่างลงเหลือ $dimBrightnessPct% เมื่อไม่มีคนยืนหรือแตะจอครบ $activeLabel และสว่าง 100% ทันทีเมื่อแตะจอหรือขึ้นยืน"
+            }
+        },
+        fontSize = 12.5.sp,
+        lineHeight = 18.sp,
+        color = FormColors.InkMuted,
+    )
+    OptionChipRow(
+        options = listOf(60, 300, 900),
+        selected = dimTimeoutSec,
+        labelOf = { sec ->
+            val mins = sec / 60
+            if (isEn) "$mins min" else "$mins นาที"
+        },
+        onSelect = onSelectTimeoutSec,
+    )
+    OptionChipRow(
+        options = listOf(1800, 3600, 0),
+        selected = dimTimeoutSec,
+        labelOf = { sec ->
+            if (sec == 0) {
+                if (isEn) "Off" else "ปิด"
+            } else {
+                val mins = sec / 60
+                if (isEn) "$mins min" else "$mins นาที"
+            }
+        },
+        onSelect = onSelectTimeoutSec,
+    )
 }

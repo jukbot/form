@@ -225,6 +225,12 @@ fun HardwareHarnessScreen(
                             appendScaleLog("TX Reset (DD) -> $ok")
                         }
                     },
+                    onSendMcuRestart = {
+                        scope.launch {
+                            val ok = scaleDevice.restartMcu()
+                            appendScaleLog("TX Reset MCU (00FF) -> $ok (wait ~8-10s)")
+                        }
+                    },
                 )
 
                 HarnessTab.BIA -> BiaGateTab(

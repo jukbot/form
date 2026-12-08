@@ -63,6 +63,8 @@ import app.form.model.ScanHistoryRules
 import app.form.power.IdlePowerController
 import app.form.power.KioskSystemController
 import app.form.power.KioskWatchdog
+import app.form.power.LockTaskController
+import app.form.power.LockTaskStatus
 import app.form.report.PdfFilePrintAdapter
 import app.form.report.ReportPipeline
 import app.form.report.ReportPrintCoordinator
@@ -87,6 +89,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 
 private enum class AppSurface {
     KIOSK,
@@ -107,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var printCoordinator: ReportPrintCoordinator
 
     private var lastCrashLog by mutableStateOf<String?>(null)
+    private val lockTaskStatusFlow = MutableStateFlow(LockTaskStatus())
     @Volatile
     private var currentSurface = AppSurface.KIOSK
     private var adminTouchTick by mutableLongStateOf(0L)
@@ -146,6 +150,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        activeActivityCount.incrementAndGet()
         enableImmersiveKioskMode()
 
         container = (application as FormApplication).container
@@ -156,11 +161,19 @@ class MainActivity : ComponentActivity() {
         val initialSettings = container.settingsStore.load()
         container.music.setVolume(initialSettings.audioVolumePct / 100f)
 
-        powerController = IdlePowerController(activity = this, scope = lifecycleScope)
+        powerController = IdlePowerController(
+            activity = this,
+            scope = lifecycleScope,
+            isPersonStanding = {
+                ::sessionController.isInitialized &&
+                    (sessionController.state.value.standingOnScale || sessionController.liveWeightKg.value >= 1.0)
+            },
+        )
         powerController.start(initialSettings)
         lifecycleScope.launch {
             container.settingsStore.settings.collect { updated ->
                 powerController.updateConfig(updated)
+                syncLockTaskState(updated)
             }
         }
 
@@ -186,7 +199,16 @@ class MainActivity : ComponentActivity() {
                     reportPipeline.clearPreviewCache()
                 }
             },
+            shouldAutoReconnectScale = {
+                container.settingsStore.load().preferredOwner == app.form.admin.PortOwnerApp.FORM
+            },
         )
+        container.scaleDevice.canAutoRecover = {
+            val st = sessionController.state.value
+            st.stage == app.form.session.SessionStage.STANDBY &&
+                !st.standingOnScale &&
+                sessionController.liveWeightKg.value < 1.0
+        }
 
         backupController = BackupTransferController(
             repository = container.repository,
@@ -276,6 +298,7 @@ class MainActivity : ComponentActivity() {
                 if (surface == AppSurface.KIOSK) {
                     backupController.resetState()
                 }
+                syncLockTaskState()
             }
 
             // Enforce 5-minute inactivity timeout in Hardware Harness so debug tools never stay open unattended.
@@ -288,12 +311,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val launchExport = {
-                exportBackupLauncher.launch(backupController.prepareExportFilename())
+            val launchExport: (String?) -> Unit = { customPassword ->
+                val filename = backupController.prepareExport(customPassword)
+                if (filename != null) {
+                    lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this@MainActivity)
+                    exportBackupLauncher.launch(filename)
+                }
             }
 
             val launchImport: (String, BackupConflictMode) -> Unit = { password, mode ->
                 if (backupController.prepareImport(password, mode)) {
+                    lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this@MainActivity)
                     importBackupLauncher.launch(arrayOf("application/zip", "application/octet-stream"))
                 }
             }
@@ -312,6 +340,7 @@ class MainActivity : ComponentActivity() {
                     onOpenAndroidSettings = { openAndroidSettings() },
                     onOpenHardwareHarness = { surface = AppSurface.HARNESS },
                     onExitToKiosk = { surface = AppSurface.KIOSK },
+                    onExitToAndroid = { exitToAndroidCleanly() },
                 )
             }
 
@@ -357,6 +386,8 @@ class MainActivity : ComponentActivity() {
                                         standingOnScale = sessionSt.standingOnScale,
                                         liveWeightKgFlow = sessionController.liveWeightKg,
                                         powerStatusFlow = powerController.status,
+                                        boardWatchdogStatusFlow = container.boardWatchdog.status,
+                                        lockTaskStatusFlow = lockTaskStatusFlow,
                                         backupOpState = backupState,
                                         lastCrashLog = lastCrashLog,
                                         hostIntents = adminHostIntents,
@@ -444,7 +475,7 @@ class MainActivity : ComponentActivity() {
                                         backupController.resetState()
                                         surface = AppSurface.KIOSK
                                     },
-                                    onExportBackup = launchExport,
+                                    onExportBackup = { launchExport(null) },
                                     onOpenAndroidSettings = { openAndroidSettings() },
                                     onClearCrashLog = {
                                         KioskWatchdog.clearLastCrash(this@MainActivity)
@@ -465,7 +496,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityActive = true
-        KioskWatchdog.tryStartLockTaskIfAllowed(this)
+        syncLockTaskState()
+        if (currentSurface != AppSurface.SAFE_RECOVERY &&
+            container.settingsStore.load().preferredOwner == app.form.admin.PortOwnerApp.FORM
+        ) {
+            sessionController.startStandbyListening()
+        }
     }
 
     override fun onPause() {
@@ -495,6 +531,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        val remainingActivities = activeActivityCount.decrementAndGet()
         backupController.resetState()
         unregisterReceiver(usbPermissionReceiver)
         adminController.dispose()
@@ -503,8 +540,11 @@ class MainActivity : ComponentActivity() {
         powerController.release()
         container.music.stop()
         container.soundManager.stopEffect()
-        if (isFinishing) {
+        if (isFinishing && remainingActivities <= 0) {
+            container.boardWatchdog.disarmForShutdown()
             // Close hardware FDs on an uncancelled IO scope because lifecycleScope is cancelled in onDestroy.
+            // Guarded by remainingActivities <= 0 so a finishing old MainActivity instance never rips
+            // /dev/ttyS9 out from under a newly created replacement MainActivity in the same process.
             CoroutineScope(Dispatchers.IO).launch {
                 container.closeAllHardwareForHandoff()
             }
@@ -525,6 +565,7 @@ class MainActivity : ComponentActivity() {
     private fun launchAndroidPrintManager(jobTitle: String, pdfFile: File): Boolean = runCatching {
         val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
         val trigger = {
+            lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this)
             pm.print(jobTitle, PdfFilePrintAdapter(pdfFile, jobTitle), null)
         }
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
@@ -572,12 +613,16 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+        withContext(Dispatchers.Main) {
+            syncLockTaskState()
+        }
         return result.summaryText
     }
 
     private fun switchToLekaCleanly() {
         lifecycleScope.launch {
-            KioskSystemController.switchToLekaCleanly(container)
+            lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this@MainActivity)
+            KioskSystemController.switchToLekaCleanly(container, applicationContext)
             val launchIntent = packageManager.getLaunchIntentForPackage(LEKA_PACKAGE)
             if (launchIntent != null) {
                 startActivity(launchIntent)
@@ -593,6 +638,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAndroidSettings() {
+        lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this)
         runCatching {
             startActivity(
                 Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -600,6 +646,25 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             Toast.makeText(this, "Cannot open Android Settings", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    private fun exitToAndroidCleanly() {
+        container.boardWatchdog.disarmForShutdown()
+        container.settingsStore.update { it.copy(lockTaskModeEnabled = false) }
+        LockTaskController.clearPersistentHomeIfDeviceOwner(this)
+        lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this)
+        runCatching {
+            startActivity(LockTaskController.buildExitToAndroidIntent(this))
+        }.onFailure {
+            openAndroidSettings()
+        }
+    }
+
+    private fun syncLockTaskState(settings: AppSettings = container.settingsStore.load()) {
+        val shouldLock = settings.lockTaskModeEnabled &&
+            settings.preferredOwner == app.form.admin.PortOwnerApp.FORM &&
+            currentSurface != AppSurface.SAFE_RECOVERY
+        lockTaskStatusFlow.value = LockTaskController.applyLockTaskPolicy(this, enabled = shouldLock)
     }
 
     private fun enableImmersiveKioskMode() {
@@ -614,6 +679,8 @@ class MainActivity : ComponentActivity() {
         @Volatile
         var isActivityActive: Boolean = false
             private set
+
+        private val activeActivityCount = AtomicInteger(0)
 
         private const val ACTION_USB_PERMISSION = "app.form.kiosk.USB_PERMISSION"
         private const val LEKA_PACKAGE = FormAppContainer.LEKA_PACKAGE

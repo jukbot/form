@@ -53,6 +53,8 @@ import app.form.admin.AppSettings
 import app.form.admin.BackupOpState
 import app.form.admin.PinVerifyResult
 import app.form.audio.LocalFormSound
+import app.form.power.BoardWatchdogStatus
+import app.form.power.LockTaskStatus
 import app.form.power.PowerStatus
 import app.form.theme.FormColors
 import app.form.theme.SpaceGrotesk
@@ -63,6 +65,7 @@ import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.KeypadMode
 import app.form.ui.kit.rememberReducedMotion
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -86,6 +89,12 @@ fun AdminScreen(
     hostIntents: AdminHostIntents,
     modifier: Modifier = Modifier,
     adminTouchTick: Long = 0L,
+    boardWatchdogStatusFlow: StateFlow<BoardWatchdogStatus> = remember {
+        MutableStateFlow(BoardWatchdogStatus(isReleaseBuild = !BuildConfig.DEBUG))
+    },
+    lockTaskStatusFlow: StateFlow<LockTaskStatus> = remember {
+        MutableStateFlow(LockTaskStatus())
+    },
 ) {
     val adminPinManager = controller.adminPinManager
     val isEn = settings.isEnglish
@@ -360,6 +369,8 @@ fun AdminScreen(
                                 AdminTab.DEVICE -> {
                                     val liveWeightKg by liveWeightKgFlow.collectAsState()
                                     val powerStatus by powerStatusFlow.collectAsState()
+                                    val boardWatchdogStatus by boardWatchdogStatusFlow.collectAsState()
+                                    val lockTaskStatus by lockTaskStatusFlow.collectAsState()
                                     AdminDeviceTab(
                                         isEn = isEn,
                                         controller = controller,
@@ -367,6 +378,8 @@ fun AdminScreen(
                                         standingOnScale = standingOnScale,
                                         liveWeightKg = liveWeightKg,
                                         powerStatus = powerStatus,
+                                        boardWatchdogStatus = boardWatchdogStatus,
+                                        lockTaskStatus = lockTaskStatus,
                                         lastCrashLog = lastCrashLog,
                                         hostIntents = hostIntents,
                                         onOpenChangePin = { showChangePinScreen = true },

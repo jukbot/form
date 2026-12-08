@@ -32,7 +32,7 @@ import java.util.Locale
  * - D0 calculation: 3 s packet-read timeout, 2 retries
  */
 class Bmh05108Device(
-    private val portPath: String = DEFAULT_PORT_PATH,
+    portPath: String = DEFAULT_PORT_PATH,
     baudRate: Int = DEFAULT_BAUD_RATE,
     beforeOpen: () -> Unit = {},
     opener: SerialTransportOpener = DefaultSerialTransportOpener,
@@ -40,6 +40,13 @@ class Bmh05108Device(
 
     private val serial = ManagedSerialPort(portPath, baudRate, beforeOpen, opener)
     private val ioMutex = Mutex()
+
+    val currentPortPath: String
+        get() = serial.currentPortPath
+
+    suspend fun updatePortPath(newPath: String) {
+        serial.updatePortPath(newPath)
+    }
 
     private fun monotonicNowMs(): Long = System.nanoTime() / 1_000_000L
 
@@ -142,7 +149,7 @@ class Bmh05108Device(
         ioMutex.withLock {
             val port = serial.ensureOpen()
             if (port == null) {
-                emit(BiaEvent.Error(BiaErrorReason.HARDWARE_IO, -1, false, "เปิดพอร์ต BIA ($portPath) ไม่ได้"))
+                emit(BiaEvent.Error(BiaErrorReason.HARDWARE_IO, -1, false, "เปิดพอร์ต BIA ($currentPortPath) ไม่ได้"))
                 return@withLock
             }
 

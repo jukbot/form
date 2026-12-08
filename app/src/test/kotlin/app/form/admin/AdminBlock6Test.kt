@@ -76,7 +76,8 @@ class AdminBlock6Test {
         assertFalse(defaults.autoPrint58mm)
         assertFalse(defaults.enableA4Printer)
         assertFalse(defaults.autoPrintA4)
-        assertEquals(80, defaults.dimBrightnessPct)
+        assertEquals(60, defaults.dimTimeoutSec)
+        assertEquals(50, defaults.dimBrightnessPct)
         assertEquals(null, defaults.lockedUsbVendorId)
         assertEquals(null, defaults.lockedUsbProductId)
         assertTrue(defaults.nightScheduleEnabled)
@@ -273,5 +274,41 @@ class AdminBlock6Test {
         val futureZip = File(dir, "FORM-backup-v99.zip")
         BackupCryptoManager.exportEncryptedZip(futurePayload, key, futureZip).getOrThrow()
         assertTrue(BackupCryptoManager.importEncryptedZip(futureZip, key).isFailure)
+    }
+
+    @Test
+    fun `BackupTransferController supports custom backup password and rejects short passwords`(@TempDir dir: File) = runBlocking {
+        val samplePayload = BackupPayload(
+            exportedAtEpochMs = 1_700_070_000_000L,
+            users = listOf(UserProfile("u-3", "0822223333", Gender.MALE, 31, 175)),
+            scans = emptyList(),
+        )
+        val repo = FakeScanRepository(samplePayload)
+        var userErrors = 0
+        val controller = BackupTransferController(
+            repository = repo,
+            cacheDir = dir,
+            scope = this,
+            onUserError = { userErrors++ },
+        )
+
+        // Too-short custom password must be rejected
+        assertEquals(null, controller.prepareExport("12345"))
+        assertEquals(1, userErrors)
+        assertTrue(controller.state.value is BackupOpState.Error)
+
+        // Valid custom password encrypts zip and round-trips with that exact password
+        val filename = controller.prepareExport("  MyGym2026!  ")
+        assertTrue(filename != null && filename.startsWith("form-backup-") && filename.endsWith(".zip"))
+        val out = ByteArrayOutputStream()
+        controller.executeExport { out }?.join()
+        val exportState = controller.state.value as BackupOpState.ExportSuccess
+        assertEquals("MyGym2026!", exportState.recoveryKey)
+
+        // Import using the same custom password succeeds
+        assertTrue(controller.prepareImport("MyGym2026!", BackupConflictMode.MERGE))
+        controller.executeImport { ByteArrayInputStream(out.toByteArray()) }?.join()
+        assertTrue(controller.state.value is BackupOpState.ImportSuccess)
+        assertEquals("0822223333", repo.importedPayload?.users?.single()?.phoneNormalized)
     }
 }

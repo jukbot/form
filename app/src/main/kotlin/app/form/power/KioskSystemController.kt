@@ -2,6 +2,7 @@ package app.form.power
 
 import android.app.ActivityManager
 import android.content.Context
+import android.os.Build
 import app.form.FormAppContainer
 import app.form.admin.PortOwnerApp
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ data class KioskTakeoverResult(
     val launcherSetToForm: Boolean,
     val bootAutoStartConfigured: Boolean,
     val detail: String,
+    val deviceOwnerApplied: Boolean = false,
 )
 
 data class KioskFormHandoffResult(
@@ -28,8 +30,11 @@ data class KioskFormHandoffResult(
 )
 
 /**
- * Manages kiosk takeover and FORM <-> LEKA hardware handoff on rooted ZC-356 hardware
- * behind a testable [ShellExecutor] seam with graceful non-root fallback.
+ * Manages kiosk takeover and FORM <-> LEKA hardware handoff:
+ * 1. Primary standard path: Android Device Owner (`dpm.addPersistentPreferredActivity` + LockTask),
+ *    works across AOSP / LineageOS / Emteria.OS (e.g. Raspberry Pi 5) and ZC-356 without root.
+ * 2. Fallback path (ZC-356 boards only): rooted `su 0` script with `persist.zc.*` properties and
+ *    LEKA package teardown.
  */
 object KioskSystemController {
 
@@ -59,13 +64,70 @@ object KioskSystemController {
         }
     }
 
+    internal fun isZcBoardHardware(context: Context? = null): Boolean {
+        val hwSig = listOf(
+            runCatching { Build.MODEL.orEmpty() }.getOrDefault(""),
+            runCatching { Build.BOARD.orEmpty() }.getOrDefault(""),
+            runCatching { Build.PRODUCT.orEmpty() }.getOrDefault(""),
+            runCatching { Build.HARDWARE.orEmpty() }.getOrDefault(""),
+        ).joinToString(" ").lowercase()
+
+        if (hwSig.contains("zc") || hwSig.contains("rk356")) return true
+
+        val pm = context?.applicationContext?.packageManager ?: return false
+        return LEKA_PACKAGES.any { pkg ->
+            runCatching { pm.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
+        }
+    }
+
     suspend fun claimKioskAsPrimary(
         context: Context? = null,
         shell: ShellExecutor = DefaultSuShellExecutor,
+        deviceOwnerClaimer: (Context) -> Boolean = LockTaskController::setPersistentHomeAndLockTaskIfDeviceOwner,
+        isZcBoard: () -> Boolean = { isZcBoardHardware(context) },
     ): KioskTakeoverResult = withContext(Dispatchers.IO) {
         val am = runCatching { context?.applicationContext?.getSystemService(ActivityManager::class.java) }.getOrNull()
         for (pkg in LEKA_PACKAGES) {
             runCatching { am?.killBackgroundProcesses(pkg) }
+        }
+
+        // 1. Standard Android Device Owner path (vendor-neutral: Pi 5, AOSP, LineageOS, Emteria, ZC-356).
+        val deviceOwnerOk = context != null && runCatching { deviceOwnerClaimer(context) }.getOrDefault(false)
+        val zcBoard = runCatching { isZcBoard() }.getOrDefault(false)
+
+        if (deviceOwnerOk) {
+            var lekaDisabled = false
+            if (zcBoard) {
+                val disableCmds = LEKA_PACKAGES.joinToString("; ") { pkg ->
+                    "am force-stop $pkg 2>/dev/null; pm disable-user --user 0 $pkg 2>/dev/null"
+                }
+                val (ok, _) = shell.run("$disableCmds; echo LEKA_OFF_OK")
+                lekaDisabled = ok
+            }
+            return@withContext KioskTakeoverResult(
+                rootApplied = false,
+                deviceOwnerApplied = true,
+                lekaStoppedAndDisabled = lekaDisabled,
+                launcherSetToForm = true,
+                bootAutoStartConfigured = true,
+                detail = if (lekaDisabled) {
+                    "ตั้ง FORM เป็น HOME Launcher ถาวร + ล็อก Kiosk (Device Owner) และปิดบริการ LEKA แล้ว"
+                } else {
+                    "ตั้ง FORM เป็น HOME Launcher ถาวร + ล็อก Kiosk ผ่านมาตรฐาน Android Device Owner แล้ว"
+                },
+            )
+        }
+
+        // 2. ZC-356 fallback path (rooted su 0 + persist.zc.*).
+        if (!zcBoard) {
+            return@withContext KioskTakeoverResult(
+                rootApplied = false,
+                deviceOwnerApplied = false,
+                lekaStoppedAndDisabled = false,
+                launcherSetToForm = false,
+                bootAutoStartConfigured = false,
+                detail = "ยังไม่ได้ตั้งสิทธิ์ Device Owner — กรุณารัน dpm set-device-owner หรือตั้ง FORM เป็น Home App ใน Settings",
+            )
         }
 
         val disableCmds = LEKA_PACKAGES.joinToString("; ") { pkg ->
@@ -86,13 +148,14 @@ object KioskSystemController {
         val ok = rootResult.first && rootResult.second.contains("FORM_TAKEOVER_OK")
         KioskTakeoverResult(
             rootApplied = ok,
+            deviceOwnerApplied = false,
             lekaStoppedAndDisabled = ok,
             launcherSetToForm = ok,
             bootAutoStartConfigured = ok,
             detail = if (ok) {
-                "ปิดบริการ LEKA ทั้งหมด + ตั้ง FORM เป็น Launcher หลักและเปิดอัตโนมัติเมื่อเปิดเครื่องแล้ว"
+                "ปิดบริการ LEKA ทั้งหมด + ตั้ง FORM เป็น Launcher หลักและเปิดอัตโนมัติ (Fallback บอร์ด ZC-356)"
             } else {
-                "หยุด LEKA พื้นหลังแล้ว (ไม่พบสิทธิ์ su 0: ${rootResult.second.take(120)})"
+                "หยุด LEKA พื้นหลังแล้ว (ไม่พบสิทธิ์ Device Owner หรือ su 0: ${rootResult.second.take(120)})"
             },
         )
     }
@@ -117,7 +180,12 @@ object KioskSystemController {
         onPortsReady: suspend () -> Unit = {},
         shell: ShellExecutor = DefaultSuShellExecutor,
     ): KioskFormHandoffResult = withContext(Dispatchers.IO) {
-        container.settingsStore.update { it.copy(preferredOwner = PortOwnerApp.FORM) }
+        container.settingsStore.update {
+            it.copy(
+                preferredOwner = PortOwnerApp.FORM,
+                lockTaskModeEnabled = true,
+            )
+        }
         val takeover = claimKioskAsPrimary(context, shell)
         container.closeAllHardwareForHandoff()
 
@@ -125,7 +193,7 @@ object KioskSystemController {
         val biaOk = container.biaDevice.resetHandshake()
         onPortsReady()
 
-        if (takeover.rootApplied && scaleOk && biaOk) {
+        if ((takeover.deviceOwnerApplied || takeover.rootApplied) && scaleOk && biaOk) {
             container.soundManager.playMeasureFinished()
         } else if (!scaleOk || !biaOk) {
             container.soundManager.playHardwareError()
@@ -142,11 +210,21 @@ object KioskSystemController {
 
     suspend fun switchToLekaCleanly(
         container: FormAppContainer,
+        context: Context? = null,
         shell: ShellExecutor = DefaultSuShellExecutor,
     ): Boolean {
+        container.boardWatchdog.disarmForShutdown()
         container.music.stop()
         container.soundManager.stopEffect()
-        container.settingsStore.update { it.copy(preferredOwner = PortOwnerApp.LEKA) }
+        container.settingsStore.update {
+            it.copy(
+                preferredOwner = PortOwnerApp.LEKA,
+                lockTaskModeEnabled = false,
+            )
+        }
+        if (context != null) {
+            LockTaskController.clearPersistentHomeIfDeviceOwner(context)
+        }
         container.closeAllHardwareForHandoff()
         return restoreLekaForSwitch(shell)
     }

@@ -29,8 +29,8 @@ data class PowerStatus(
     val appliedBrightnessFraction: Float = 1.0f,
     val lastWakeReason: String = "App launch",
     val lastWakeLatencyMs: Long? = null,
-    val dimTimeoutSec: Int = 300,
-    val dimBrightnessPct: Int = 80,
+    val dimTimeoutSec: Int = 60,
+    val dimBrightnessPct: Int = 50,
     val deepIdleTimeoutSec: Int = 900,
     val nightScheduleEnabled: Boolean = true,
     val nightStartHour: Int = 22,
@@ -89,15 +89,18 @@ class IdlePowerController(
     private val scope: CoroutineScope,
     private val localHourProvider: () -> Int = { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) },
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() },
+    private val isPersonStanding: () -> Boolean = { false },
 ) {
     constructor(
         activity: Activity,
         scope: CoroutineScope,
         localHourProvider: () -> Int = { Calendar.getInstance().get(Calendar.HOUR_OF_DAY) },
+        isPersonStanding: () -> Boolean = { false },
     ) : this(
         sink = ActivityDisplayPowerSink(activity),
         scope = scope,
         localHourProvider = localHourProvider,
+        isPersonStanding = isPersonStanding,
     )
 
     private val _status = MutableStateFlow(PowerStatus())
@@ -115,9 +118,18 @@ class IdlePowerController(
 
     fun updateConfig(settings: AppSettings) {
         applySettingsToState(settings)
-        val current = _status.value.tier
+        val cfg = _status.value
+        val current = cfg.tier
+        if (cfg.dimTimeoutSec <= 0) {
+            timerJob?.cancel()
+            timerJob = null
+            if (current != PowerTier.ACTIVE) {
+                applyTier(PowerTier.ACTIVE, reason = "Auto-dim disabled", wakeLatencyMs = null)
+            }
+            return
+        }
         if (current == PowerTier.DIM) {
-            applyTier(PowerTier.DIM, reason = "Updated Dim ${settings.dimBrightnessPct}%", wakeLatencyMs = null)
+            applyTier(PowerTier.DIM, reason = "Updated Dim ${cfg.dimBrightnessPct}%", wakeLatencyMs = null)
         }
         if (current != PowerTier.DEEP_IDLE) {
             timerJob?.cancel()
@@ -131,6 +143,9 @@ class IdlePowerController(
         if (_status.value.tier == PowerTier.ACTIVE) return
         val latency = (clockMs() - eventTimestampMs).coerceAtLeast(0L)
         applyTier(PowerTier.ACTIVE, reason = reason, wakeLatencyMs = latency)
+        // Restart timer loop so a long pending deep-idle delay does not postpone the next auto-dim cycle.
+        timerJob?.cancel()
+        timerJob = null
         ensureTimerLoopRunning()
     }
 
@@ -147,8 +162,12 @@ class IdlePowerController(
     }
 
     private fun applySettingsToState(settings: AppSettings) {
-        val safeDimSec = settings.dimTimeoutSec.coerceIn(10, 3600)
-        val safeDeepSec = settings.deepIdleTimeoutSec.coerceAtLeast(safeDimSec + 10)
+        val safeDimSec = if (settings.dimTimeoutSec <= 0) 0 else settings.dimTimeoutSec.coerceIn(10, 3600)
+        val safeDeepSec = if (safeDimSec <= 0) {
+            0
+        } else {
+            settings.deepIdleTimeoutSec.coerceAtLeast(safeDimSec + 300)
+        }
         val safeDimPct = settings.dimBrightnessPct.coerceIn(10, 100)
         _status.value = _status.value.copy(
             dimTimeoutSec = safeDimSec,
@@ -161,11 +180,22 @@ class IdlePowerController(
     }
 
     private fun ensureTimerLoopRunning() {
+        if (_status.value.dimTimeoutSec <= 0) return
         if (timerJob?.isActive == true) return
         timerJob = scope.launch {
             while (isActive) {
                 val cfg = _status.value
-                val idleMs = clockMs() - lastActivityElapsedMs.get()
+                if (cfg.dimTimeoutSec <= 0) break
+                val now = clockMs()
+                if (isPersonStanding()) {
+                    lastActivityElapsedMs.set(now)
+                    if (_status.value.tier != PowerTier.ACTIVE) {
+                        applyTier(PowerTier.ACTIVE, reason = "Person standing on scale", wakeLatencyMs = 0L)
+                    }
+                    delay(STANDING_RECHECK_MS)
+                    continue
+                }
+                val idleMs = now - lastActivityElapsedMs.get()
                 val inNight = cfg.nightScheduleEnabled &&
                     isInNightWindow(localHourProvider(), cfg.nightStartHour, cfg.nightEndHour)
                 val dimMs = cfg.dimTimeoutSec * 1_000L
@@ -208,6 +238,7 @@ class IdlePowerController(
 
     companion object {
         private const val NIGHT_DEEP_IDLE_MS = 60_000L
+        private const val STANDING_RECHECK_MS = 5_000L
 
         fun isInNightWindow(hourOfDay: Int, startHour: Int, endHour: Int): Boolean {
             if (startHour == endHour) return false
