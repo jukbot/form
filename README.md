@@ -1,11 +1,12 @@
 # FORM Body Scanner Kiosk (Android)
 
-แอปพลิเคชัน Android Kiosk สำหรับเครื่องวัดองค์ประกอบร่างกาย FORM (รองรับ ZC-356, Raspberry Pi 5 และบอร์ด Android 11+ ทั่วไป)
+แอปพลิเคชัน Android Kiosk สำหรับเครื่องวัดองค์ประกอบร่างกาย FORM (รองรับ ZC-356 / RK3566, Raspberry Pi 5 และบอร์ด Android 11+ ทั่วไป)
 
-- Application ID คือ `app.form.kiosk` (`versionCode` `2`, `versionName` `0.2.0`)
-- Main Activity คือ `app.form.kiosk/app.form.MainActivity` รองรับแนวตั้ง โหมด `HOME` launcher, Android LockTask Mode (`DevicePolicyManager`) และ USB Host
-- รองรับ `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1` (Android 37 minor `1`), ABI `arm64-v8a` และภาษา `th` กับ `en`
-- รหัสผ่านผู้ดูแลระบบเริ่มต้นคือ `0000` (เปลี่ยนเป็น 4 ถึง 8 หลักได้ในหน้าตั้งค่า)
+- **Application ID:** `app.form.kiosk` (`versionCode` `3`, `versionName` `1.0.1`)
+- **Main Activity:** `app.form.kiosk/app.form.MainActivity` — แนวตั้ง, โหมด `HOME` launcher, Android LockTask Mode (`DevicePolicyManager`), USB Host และป้องกัน Activity recreate เมื่อเสียบ/ถอด USB (`android:configChanges`)
+- **Target & Packaging:** `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1`, ABI `arm64-v8a` เท่านั้น, ภาษา `th` และ `en`
+- **Audio & Voice-Over:** เสียงบรรยาย 2 ภาษา ไทย/อังกฤษ (21 คลิปต่อภาษา, AAC M4A คุณภาพสูงสุด True VBR `q=127`) แยกช่องเล่นซ้อนกับเสียง BGM, Alert, Feedback และ Effect ได้ เปิด/ปิดและทดสอบได้ในหน้า Admin
+- **Admin PIN เริ่มต้น:** `0000` (เปลี่ยนเป็น 4–8 หลักได้ในหน้าตั้งค่า, แตะโลโก้ FORM 6 ครั้งภายใน 3 วินาทีเพื่อเข้าหน้า Admin)
 
 ## โครงสร้างโมดูลและฮาร์ดแวร์
 
@@ -18,7 +19,7 @@ flowchart TB
         UI["🖥️ Compose UI\nkiosk · admin · kit · harness"]
         CTRL["🔄 Controllers\nScanSession · KioskFlow · Admin"]
         KIOSK["🛡️ Kiosk & Power\nLockTask · Watchdog · IdlePower"]
-        DATA["🔒 Storage & Report\nRoom+SQLCipher · PDF/58mm · Audio"]
+        DATA["🔒 Storage & Report\nRoom+SQLCipher · PDF/58mm · Audio/VO"]
 
         UI --> CTRL
         CTRL --> KIOSK
@@ -79,66 +80,55 @@ flowchart TB
     class HW_UART,HW_A4,HW_OS hwNode
 ```
 
-- `:app` รวมหน้าจอ Jetpack Compose, ฐานข้อมูล Room ที่เข้ารหัสด้วย SQLCipher, ตัวควบคุมเซสชัน งานพิมพ์ รายงาน การจัดการพลังงาน, Android LockTask Mode (`DevicePolicyManager`) และ Freeze Watchdog มาตรฐาน Android
-- `:core-hal` รวมคลาสเชื่อมต่อฮาร์ดแวร์, `SerialPortDiscovery` (ตรวจจับพอร์ตอัตโนมัติ `/dev/ttyUSB*`, `ttyAMA*`, `ttyACM*`, `ttyS*`) และไดรเวอร์ C/JNI สำหรับพอร์ตซีเรียล (`form_serial.c`)
-- `:core-model` รวมโมเดลข้อมูลและตรรกะคำนวณองค์ประกอบร่างกายบน Kotlin JVM (ไม่ผูกติด Android Framework)
+- **`:app`** — หน้าจอ Jetpack Compose, ฐานข้อมูล Room เข้ารหัสด้วย SQLCipher, ตัวควบคุมเซสชัน, ระบบเสียงบรรยาย/เอฟเฟกต์/BGM, ระบบพิมพ์รายงาน 58 mm และ A4 PDF, จัดการพลังงาน, Android LockTask Mode และ Freeze Watchdog
+- **`:core-hal`** — คลาสเชื่อมต่อฮาร์ดแวร์, `SerialPortDiscovery` (ตรวจจับพอร์ตอัตโนมัติ `/dev/ttyUSB*`, `ttyAMA*`, `ttyACM*`, `ttyS*`) และไดรเวอร์ C/JNI สำหรับพอร์ตซีเรียล (`form_serial.c`, คอมไพล์เฉพาะ `arm64-v8a`)
+- **`:core-model`** — โมเดลข้อมูลและตรรกะคำนวณองค์ประกอบร่างกายบน Kotlin JVM (ไม่ผูกติด Android Framework)
 
-พอร์ตฮาร์ดแวร์ที่ใช้งานบนเครื่อง ZC-356
+### พอร์ตฮาร์ดแวร์เริ่มต้นบน ZC-356
 
-- เครื่องชั่งน้ำหนัก (`A70ScaleDevice`) เชื่อมต่อที่ `/dev/ttyS9` (`19200` baud)
-- โมดูล BIA 8 จุด (`Bmh05108Device`) เชื่อมต่อที่ `/dev/ttyS7` (`38400` baud)
-- เครื่องพิมพ์สลิป 58 mm (`EscPos58mmPrinter`) เชื่อมต่อที่ `/dev/ttyS5`
-- เครื่องพิมพ์รายงาน A4 (`UsbIppA4Printer`) เชื่อมต่อผ่าน USB IPP และรองรับ Android `PrintManager` เป็นตัวสำรอง
+- เครื่องชั่งน้ำหนัก (`A70ScaleDevice`): `/dev/ttyS9` (`19200` baud)
+- โมดูล BIA 8 จุด (`Bmh05108Device`): `/dev/ttyS7` (`38400` baud)
+- เครื่องพิมพ์สลิป 58 mm (`EscPos58mmPrinter`): `/dev/ttyS5`
+- เครื่องพิมพ์รายงาน A4 (`UsbIppA4Printer` / `LanA4Printer`): USB IPP, LAN IPP/RAW TCP และ Android `PrintManager` เป็นตัวสำรอง
 
-## สภาพแวดล้อมและเวอร์ชันปัจจุบัน
+## สภาพแวดล้อมและ Toolchain
 
 - **JDK:** JDK 17+ (target bytecode `Java 17`, รัน Gradle ได้ทั้ง JDK 17–25)
-- **Android SDK:** `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools` พร้อม `platform-tools` (`adb`), `compileSdk 37.1`, Build Tools `37.0.0`, NDK `29.0.14206865` และ CMake `3.31.6`
+- **Android SDK:** `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools` พร้อม `platform-tools` (`adb`), `compileSdk 37.1`, Build Tools `37.0.0`, NDK `29.0.14206865`, CMake `3.31.6`
 - **Build Toolchain:** Gradle `9.9.3` (`./gradlew`), AGP `9.5.3`, Kotlin `2.5.0`, KSP `2.3.15`
 - **Core Libraries:** Jetpack Compose BOM `2026.12.00`, Coroutines `1.11.0`, Kotlinx Serialization `1.13.0`, Core KTX `1.19.1`, Lifecycle `2.11.1`, Activity Compose `1.13.0`, Room `2.8.5`, SQLCipher `4.21.0`, SQLite `2.7.1`, Zip4j `2.11.6`
 - **Testing:** JUnit `6.1.3`, JUnit 4 `4.13.2`, Robolectric `4.18.1`
 
-หากยังไม่ได้ตั้งค่าตัวแปรสภาพแวดล้อมใน shell ให้ตั้งค่าก่อนรันคำสั่ง `./gradlew`
+ตั้งค่าตัวแปรสภาพแวดล้อมก่อนรัน Gradle (หากยังไม่ได้ตั้งใน shell):
 
 ```bash
 cd android
+export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
 ## การรัน Unit Tests
 
-รันชุดทดสอบของทุกโมดูลด้วยคำสั่งนี้
-
 ```bash
+# รันชุดทดสอบทุกโมดูล
 ./gradlew test --console=plain
-```
 
-หากต้องการรันแยกทีละโมดูล ใช้คำสั่งด้านล่าง
-
-```bash
+# หรือระบุโมดูล
 ./gradlew :core-model:test :core-hal:testDebugUnitTest :app:testDebugUnitTest --console=plain
 ```
 
-## การ Build APK
+## การ Build Production Release APK
 
-### Debug APK
+บิลด์ Release ปรับแต่งให้เล็กและลื่นสำหรับ Kiosk โดยเฉพาะ:
+- เปิด R8 minification (`isMinifyEnabled = true`) + resource shrinking (`isShrinkResources = true`)
+- บีบอัด `classes.dex` และ `jniLibs` (`useLegacyPackaging = true`) เพื่อลดขนาดไฟล์ `.apk` สำหรับแจกจ่ายโดยตรง
+- ปิด Compose `includeSourceInformation` และ `includeTraceMarkers` เพื่อลดขนาด DEX และ overhead ตอน recompose
+- ตัด `Log.v` / `Log.d` และ `Intrinsics.checkNotNull*` ใน Release ผ่าน `proguard-rules.pro` (เก็บ `Log.i` / `Log.w` / `Log.e` ไว้ดูปัญหาหน้างาน)
 
-บิลด์แบบ Debug จะไม่เปิดใช้งานบอร์ดฮาร์ดแวร์ watchdog (`BoardWatchdogController` ตรวจ `!BuildConfig.DEBUG`) จึงสามารถสั่งติดตั้งทับหรือปิดแอปผ่าน ADB ได้โดยไม่ทำให้เครื่อง ZC-356 รีบูต
+> **คำเตือนเรื่อง Keystore:** ห้าม commit ไฟล์ `.jks`, `.keystore` หรือ `keystore.properties` เข้า git (กันไว้ใน `.gitignore` แล้ว)
 
-```bash
-./gradlew :app:assembleDebug --console=plain
-```
-
-ไฟล์ที่ได้จะอยู่ที่ `app/build/outputs/apk/debug/app-debug.apk`
-
-### Release APK (เซ็นด้วย Keystore จริง)
-
-บิลด์แบบ Release เปิดใช้งาน R8 minification (`isMinifyEnabled = true`) และการตัดทรัพยากรที่ไม่ได้ใช้ (`isShrinkResources = true`)
-
-คำเตือนก่อนตั้งค่า keystore ห้าม commit ไฟล์ `.jks`, `.keystore` หรือ `keystore.properties` เข้า git (ไฟล์เหล่านี้ถูกกันไว้ใน `.gitignore` แล้ว)
-
-ตั้งค่าตัวแปรสำหรับเซ็นไฟล์ผ่าน environment variable หรือ Gradle properties (`-P...` หรือ `~/.gradle/gradle.properties`) ให้ครบทั้ง 4 ค่า แล้วสั่ง build
+ตั้งค่า signing ผ่าน environment variable หรือ `~/.gradle/gradle.properties` ให้ครบทั้ง 4 ค่า แล้วสั่ง build:
 
 ```bash
 export FORM_RELEASE_STORE_FILE=/path/to/form-release.jks
@@ -148,61 +138,18 @@ export FORM_RELEASE_KEY_PASSWORD='your-key-password'
 ./gradlew :app:assembleRelease --console=plain
 ```
 
-ไฟล์ที่ได้จากการ build Release มี 3 รายการ
+ผลลัพธ์ที่ได้จากการ build Release:
+- APK: `app/build/outputs/apk/release/app-release.apk`
+- R8 Mapping: `app/build/outputs/mapping/release/mapping.txt`
+- Native Debug Symbols: `app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip`
 
-- ไฟล์ APK อยู่ที่ `app/build/outputs/apk/release/app-release.apk`
-- ไฟล์ R8 mapping อยู่ที่ `app/build/outputs/mapping/release/mapping.txt`
-- ไฟล์ native debug symbols อยู่ที่ `app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip`
+*(กรณีทดสอบ build Release ภายในเครื่องโดยยังไม่ได้ตั้งค่า keystore สามารถส่ง `-PallowDebugReleaseSigning=true` ต่อท้ายได้)*
 
-### Release APK (ทดสอบภายในโดยไม่ใช้ Keystore จริง)
+## การติดตั้ง Production Release ขึ้นเครื่องจริง (ADB)
 
-โดยค่าเริ่มต้น `:app:assembleRelease` จะล้มเหลวหากไม่มีค่า signing ของ Release เพื่อป้องกันการปล่อยแอปที่เซ็นด้วย debug key หากต้องการทดสอบ build Release บนเครื่องพัฒนา ให้ส่ง flag `-PallowDebugReleaseSigning=true`
+Mac และเครื่อง ZC-356 ต้องอยู่ในเครือข่าย Wi-Fi/LAN เดียวกัน (หรือต่อสาย USB ตรง)
 
-คำเตือนก่อนติดตั้งบิลด์ Release ลงเครื่องจริง บิลด์ Release จะเปิดการทำงานของ Android Freeze Watchdog (เช็ก UI thread ทุก 5 วินาที และกู้คืนเมื่อค้างเกิน 30 วินาที และพักอัตโนมัติเมื่อแอปอยู่เบื้องหลัง) หากกำลังซ่อมบำรุงสามารถเปิด **โหมดซ่อมบำรุง (Maintenance Mode)** ในหน้า Admin ได้ทันที
-
-```bash
-./gradlew :app:assembleRelease -PallowDebugReleaseSigning=true --console=plain
-```
-
-## การใช้สคริปต์ install-debug.sh
-
-สคริปต์ `install-debug.sh` ใช้ติดตั้ง `app-debug.apk` ลงเครื่อง Android แล้วเปิดแอปอัตโนมัติ โดยสคริปต์จะเพิ่ม `platform-tools` ของ Homebrew เข้า `PATH` ค้นหาเครื่องที่เชื่อมต่ออยู่ ติดตั้งด้วย `adb install -r -d` สั่ง `am force-stop app.form.kiosk` แล้วเปิด `app.form.kiosk/app.form.MainActivity`
-
-1. ติดตั้งไฟล์ `app-debug.apk` ที่มีอยู่แล้วลงเครื่องเดียวที่ต่ออยู่
-
-```bash
-./install-debug.sh
-```
-
-2. Build ไฟล์ `app-debug.apk` ใหม่ก่อนแล้วติดตั้งและเปิดแอป (ใช้ `--build` หรือ `-b`)
-
-```bash
-./install-debug.sh --build
-```
-
-3. ระบุ serial หรือ IP ของเครื่องเป้าหมาย (จำเป็นเมื่อต่อไว้หลายเครื่อง เช่น มี Emulator เปิดอยู่พร้อมกัน)
-
-```bash
-./install-debug.sh --build 192.168.1.144:5555
-```
-
-หาก build ไว้แล้วและต้องการแค่ติดตั้งซ้ำ ให้ตัด `--build` ออก
-
-```bash
-./install-debug.sh 192.168.1.144:5555
-```
-
-## การเชื่อมต่อ Remote ADB และติดตั้งขึ้นเครื่องจริง
-
-Mac และเครื่อง ZC-356 ต้องอยู่ในเครือข่าย Wi-Fi หรือ LAN เดียวกันก่อนเริ่มเชื่อมต่อ
-
-1. กรณีเครื่อง ZC-356 ยังไม่ได้เปิด ADB ผ่านเครือข่าย ให้ต่อสาย USB แล้วเปิดพอร์ต `5555` จากนั้นถอดสาย USB ได้
-
-```bash
-adb tcpip 5555
-```
-
-2. ตรวจสอบการเข้าถึงเครือข่ายและเชื่อมต่อ Remote ADB (ตัวอย่างใช้ IP `192.168.1.144`)
+1. **เชื่อมต่อ Remote ADB** (ถ้าเครื่องยังไม่เปิดพอร์ต `5555` ให้เสียบ USB แล้วรัน `adb tcpip 5555` ก่อนหนึ่งครั้ง)
 
 ```bash
 ping -c 2 <device-ip>
@@ -210,32 +157,36 @@ adb connect <device-ip>:5555
 adb devices -l
 ```
 
-3. ติดตั้ง Debug APK ขึ้นเครื่องจริงผ่านสคริปต์
-
-```bash
-./install-debug.sh --build <device-ip>:5555
-```
-
-4. ติดตั้ง Release APK ขึ้นเครื่องจริงผ่าน Remote ADB
+2. **ติดตั้ง Release APK, บังคับ AOT Compile และเปิดแอป**
 
 ```bash
 adb -s <device-ip>:5555 install -r -d app/build/outputs/apk/release/app-release.apk
+adb -s <device-ip>:5555 shell cmd package compile -m speed -f app.form.kiosk
 adb -s <device-ip>:5555 shell am force-stop app.form.kiosk
 adb -s <device-ip>:5555 shell am start -n app.form.kiosk/app.form.MainActivity
 ```
 
-*(หมายเหตุ: หากต้องการเปิดใช้ Android LockTask Mode + Device Owner Watchdog Reboot แบบมาตรฐานบนเครื่องใหม่ ให้รันครั้งเดียวหลังติดตั้ง: `adb -s <device-ip>:5555 shell dpm set-device-owner app.form.kiosk/app.form.power.FormDeviceAdminReceiver`)*
+> คำสั่ง `cmd package compile -m speed -f app.form.kiosk` จะบังคับให้ ART แปลง bytecode เป็น native code ทันทีหลังติดตั้ง ช่วยให้แอปทำงานลื่น 60 fps ตั้งแต่วินาทีแรกที่เปิดบน RK3566
 
-5. กรณีสลับระหว่าง Debug และ Release APK แล้วเจอ error `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
+3. **ตั้งค่า Device Owner (ทำครั้งเดียวบนเครื่องใหม่)** เพื่อเปิด Android LockTask Mode และ Freeze Watchdog Reboot แบบมาตรฐาน
 
-คำเตือนก่อนรัน คำสั่ง `adb uninstall` จะลบฐานข้อมูล Room และประวัติการวัดทั้งหมดในเครื่อง
+```bash
+adb -s <device-ip>:5555 shell dpm set-device-owner app.form.kiosk/app.form.power.FormDeviceAdminReceiver
+```
+
+> **หมายเหตุเรื่อง Freeze Watchdog:** บิลด์ Release จะเปิดการทำงานของ Android Freeze Watchdog (เช็ก UI thread ทุก 5 วินาที กู้คืนเมื่อค้างเกิน 30 วินาที และพักอัตโนมัติเมื่อแอปอยู่เบื้องหลัง) หากกำลังซ่อมบำรุงสามารถเปิด **โหมดซ่อมบำรุง (Maintenance Mode)** ในหน้า Admin ได้ทันที
+
+4. **กรณีติดตั้งทับไม่สำเร็จเพราะคีย์เซ็นต่างกัน (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`)**
+
+> คำเตือน: `adb uninstall` จะลบฐานข้อมูล Room และประวัติการวัดทั้งหมดในเครื่อง (ควรสำรองข้อมูลผ่านหน้า Admin ก่อน)
 
 ```bash
 adb -s <device-ip>:5555 uninstall app.form.kiosk
 adb -s <device-ip>:5555 install app/build/outputs/apk/release/app-release.apk
+adb -s <device-ip>:5555 shell cmd package compile -m speed -f app.form.kiosk
 ```
 
-คำสั่ง ADB อื่นที่ใช้บ่อย
+### คำสั่ง ADB ที่ใช้บ่อย
 
 ```bash
 # ดู log ของแอปแบบเรียลไทม์
@@ -247,6 +198,6 @@ adb disconnect <device-ip>:5555
 
 ## การแก้ปัญหาที่พบบ่อย
 
-- ขึ้น `No route to host` หรือ `Connection refused` ให้เช็กด้วย `ping <device-ip>` ว่าอยู่ subnet เดียวกันและ IP จาก DHCP ยังเป็นเลขเดิม หากเครื่องรีบูตแล้วพอร์ต `5555` ปิดไป ให้ต่อสาย USB และรัน `adb tcpip 5555` ใหม่
-- ขึ้นแจ้งว่าพบหลายเครื่องเชื่อมต่ออยู่ ให้ส่ง `<device-ip>:5555` เป็นอาร์กิวเมนต์ต่อท้าย `./install-debug.sh` หรือใส่ `-s <device-ip>:5555` หน้าคำสั่ง `adb`
-- บิลด์ Release ขึ้น `Release signing config is missing` ให้ export ตัวแปร `FORM_RELEASE_STORE_FILE`, `FORM_RELEASE_STORE_PASSWORD`, `FORM_RELEASE_KEY_ALIAS` และ `FORM_RELEASE_KEY_PASSWORD` ให้ครบ หรือใส่ `-PallowDebugReleaseSigning=true` สำหรับทดสอบภายในเครื่อง
+- **`No route to host` / `Connection refused`:** เช็กด้วย `ping <device-ip>` ว่าอยู่ subnet เดียวกันและ IP จาก DHCP ไม่เปลี่ยน หากเครื่องรีบูตแล้วพอร์ต `5555` ปิด ให้ต่อสาย USB แล้วรัน `adb tcpip 5555` ใหม่
+- **มีหลายเครื่องเชื่อมต่อพร้อมกัน:** ระบุ `-s <device-ip>:5555` หรือ `-s <serial>` หน้าคำสั่ง `adb` เสมอ
+- **`Release signing config is missing`:** ตรวจสอบว่า export ตัวแปร `FORM_RELEASE_STORE_FILE`, `FORM_RELEASE_STORE_PASSWORD`, `FORM_RELEASE_KEY_ALIAS` และ `FORM_RELEASE_KEY_PASSWORD` ครบทั้ง 4 ค่าแล้ว
