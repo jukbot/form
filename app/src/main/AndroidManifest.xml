@@ -10,8 +10,6 @@
     <queries>
         <package android:name="yzhua.guanggao" />
         <package android:name="yzhua.common.lekaapps" />
-        <package android:name="com.yzhua.lang" />
-        <package android:name="com.yzhua.lang2" />
     </queries>
 
     <application

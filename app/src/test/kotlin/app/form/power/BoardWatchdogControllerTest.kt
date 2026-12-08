@@ -125,4 +125,45 @@ class BoardWatchdogControllerTest {
         controller.disarmForShutdown()
         assertFalse(controller.status.value.isArmed)
     }
+
+    @Test
+    fun `background pause via setForegroundActive prevents false freeze recovery and resumes on foreground`() = runTest {
+        var now = 1_000L
+        val freezes = mutableListOf<WatchdogRecoveryMode>()
+
+        val controller = BoardWatchdogController(
+            isReleaseBuild = true,
+            scope = this,
+            postMainThreadPing = { /* simulate frozen/cached main thread while in background */ },
+            checkDeviceOwnerRebootAvailable = { true },
+            onFreezeDetected = { freezes.add(it) },
+            pingIntervalMs = 5_000L,
+            freezeTimeoutMs = 15_000L,
+            clockMs = { now },
+        )
+
+        controller.updatePolicy(enabled = true, isFormOwner = true)
+        runCurrent()
+        assertTrue(controller.status.value.isArmed)
+
+        // Activity moves to background (e.g., Android Settings opened) -> pauses watchdog.
+        controller.setForegroundActive(false)
+        runCurrent()
+        assertFalse(controller.status.value.isArmed)
+
+        repeat(6) {
+            now += 5_000L
+            advanceTimeBy(5_000L)
+            runCurrent()
+        }
+        assertTrue(freezes.isEmpty(), "Backgrounded activity must not trigger false freeze recovery")
+
+        // Return to foreground -> watchdog resumes cleanly with fresh ack window.
+        controller.setForegroundActive(true)
+        runCurrent()
+        assertTrue(controller.status.value.isArmed)
+        assertTrue(freezes.isEmpty())
+
+        controller.disarmForShutdown()
+    }
 }

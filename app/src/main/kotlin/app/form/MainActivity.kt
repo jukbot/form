@@ -496,6 +496,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         isActivityActive = true
+        container.boardWatchdog.setForegroundActive(true)
         syncLockTaskState()
         if (currentSurface != AppSurface.SAFE_RECOVERY &&
             container.settingsStore.load().preferredOwner == app.form.admin.PortOwnerApp.FORM
@@ -525,6 +526,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        container.boardWatchdog.setForegroundActive(false)
         container.music.stop()
         container.soundManager.stopEffect()
     }

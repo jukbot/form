@@ -41,8 +41,6 @@ object KioskSystemController {
     val LEKA_PACKAGES: List<String> = listOf(
         "yzhua.guanggao",
         "yzhua.common.lekaapps",
-        "com.yzhua.lang",
-        "com.yzhua.lang2",
     )
 
     private const val FORM_HOME_COMPONENT = "app.form.kiosk/app.form.MainActivity"
@@ -64,6 +62,13 @@ object KioskSystemController {
         }
     }
 
+    internal fun installedLekaPackages(context: Context?): List<String> {
+        val pm = context?.applicationContext?.packageManager ?: return emptyList()
+        return LEKA_PACKAGES.filter { pkg ->
+            runCatching { pm.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
+        }
+    }
+
     internal fun isZcBoardHardware(context: Context? = null): Boolean {
         val hwSig = listOf(
             runCatching { Build.MODEL.orEmpty() }.getOrDefault(""),
@@ -74,10 +79,7 @@ object KioskSystemController {
 
         if (hwSig.contains("zc") || hwSig.contains("rk356")) return true
 
-        val pm = context?.applicationContext?.packageManager ?: return false
-        return LEKA_PACKAGES.any { pkg ->
-            runCatching { pm.getPackageInfo(pkg, 0) != null }.getOrDefault(false)
-        }
+        return installedLekaPackages(context).isNotEmpty()
     }
 
     suspend fun claimKioskAsPrimary(
@@ -85,10 +87,14 @@ object KioskSystemController {
         shell: ShellExecutor = DefaultSuShellExecutor,
         deviceOwnerClaimer: (Context) -> Boolean = LockTaskController::setPersistentHomeAndLockTaskIfDeviceOwner,
         isZcBoard: () -> Boolean = { isZcBoardHardware(context) },
+        installedLekaProvider: () -> List<String> = { installedLekaPackages(context) },
     ): KioskTakeoverResult = withContext(Dispatchers.IO) {
-        val am = runCatching { context?.applicationContext?.getSystemService(ActivityManager::class.java) }.getOrNull()
-        for (pkg in LEKA_PACKAGES) {
-            runCatching { am?.killBackgroundProcesses(pkg) }
+        val installedLeka = runCatching { installedLekaProvider() }.getOrDefault(emptyList())
+        if (installedLeka.isNotEmpty()) {
+            val am = runCatching { context?.applicationContext?.getSystemService(ActivityManager::class.java) }.getOrNull()
+            for (pkg in installedLeka) {
+                runCatching { am?.killBackgroundProcesses(pkg) }
+            }
         }
 
         // 1. Standard Android Device Owner path (vendor-neutral: Pi 5, AOSP, LineageOS, Emteria, ZC-356).
@@ -97,8 +103,8 @@ object KioskSystemController {
 
         if (deviceOwnerOk) {
             var lekaDisabled = false
-            if (zcBoard) {
-                val disableCmds = LEKA_PACKAGES.joinToString("; ") { pkg ->
+            if (installedLeka.isNotEmpty()) {
+                val disableCmds = installedLeka.joinToString("; ") { pkg ->
                     "am force-stop $pkg 2>/dev/null; pm disable-user --user 0 $pkg 2>/dev/null"
                 }
                 val (ok, _) = shell.run("$disableCmds; echo LEKA_OFF_OK")
@@ -130,12 +136,15 @@ object KioskSystemController {
             )
         }
 
-        val disableCmds = LEKA_PACKAGES.joinToString("; ") { pkg ->
+        val disableCmds = installedLeka.joinToString("; ") { pkg ->
             "am force-stop $pkg 2>/dev/null; pm disable-user --user 0 $pkg 2>/dev/null"
         }
         val script = buildString {
-            append(disableCmds)
-            append("; cmd package set-home-activity $FORM_HOME_COMPONENT 2>/dev/null")
+            if (disableCmds.isNotEmpty()) {
+                append(disableCmds)
+                append("; ")
+            }
+            append("cmd package set-home-activity $FORM_HOME_COMPONENT 2>/dev/null")
             append("; setprop persist.zc.enableAutoOpenApp true 2>/dev/null")
             append("; setprop persist.zc.autoOpenAppName app.form.kiosk 2>/dev/null")
             append("; setprop persist.zc.autoOpenAppClazzName app.form.MainActivity 2>/dev/null")
@@ -149,22 +158,32 @@ object KioskSystemController {
         KioskTakeoverResult(
             rootApplied = ok,
             deviceOwnerApplied = false,
-            lekaStoppedAndDisabled = ok,
+            lekaStoppedAndDisabled = ok && installedLeka.isNotEmpty(),
             launcherSetToForm = ok,
             bootAutoStartConfigured = ok,
             detail = if (ok) {
-                "ปิดบริการ LEKA ทั้งหมด + ตั้ง FORM เป็น Launcher หลักและเปิดอัตโนมัติ (Fallback บอร์ด ZC-356)"
+                if (installedLeka.isNotEmpty()) {
+                    "ปิดบริการ LEKA ที่พบ + ตั้ง FORM เป็น Launcher หลักและเปิดอัตโนมัติ (Fallback บอร์ด ZC-356)"
+                } else {
+                    "ตั้ง FORM เป็น Launcher หลักและเปิดอัตโนมัติ (Fallback บอร์ด ZC-356)"
+                }
             } else {
-                "หยุด LEKA พื้นหลังแล้ว (ไม่พบสิทธิ์ Device Owner หรือ su 0: ${rootResult.second.take(120)})"
+                "ไม่พบสิทธิ์ Device Owner หรือ su 0 (${rootResult.second.take(120)})"
             },
         )
     }
 
     suspend fun restoreLekaForSwitch(
+        context: Context? = null,
         shell: ShellExecutor = DefaultSuShellExecutor,
+        installedLekaProvider: () -> List<String> = {
+            if (context != null) installedLekaPackages(context) else LEKA_PACKAGES
+        },
     ): Boolean = withContext(Dispatchers.IO) {
+        val targets = runCatching { installedLekaProvider() }.getOrDefault(emptyList())
+        if (targets.isEmpty()) return@withContext false
         val script = buildString {
-            LEKA_PACKAGES.forEachIndexed { idx, pkg ->
+            targets.forEachIndexed { idx, pkg ->
                 if (idx > 0) append("; ")
                 append("pm enable $pkg 2>/dev/null")
             }
@@ -226,6 +245,6 @@ object KioskSystemController {
             LockTaskController.clearPersistentHomeIfDeviceOwner(context)
         }
         container.closeAllHardwareForHandoff()
-        return restoreLekaForSwitch(shell)
+        return restoreLekaForSwitch(context = context, shell = shell)
     }
 }

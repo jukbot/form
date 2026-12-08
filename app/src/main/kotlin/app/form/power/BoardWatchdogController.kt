@@ -63,6 +63,9 @@ class BoardWatchdogController(
     private val lock = Any()
     private var monitorJob: Job? = null
     private var armed: Boolean = false
+    private var settingEnabled: Boolean = true
+    private var formOwner: Boolean = true
+    private var foregroundActive: Boolean = true
     private val lastAckMs = AtomicLong(0L)
 
     private val _status = MutableStateFlow(
@@ -77,10 +80,33 @@ class BoardWatchdogController(
     val status: StateFlow<BoardWatchdogStatus> = _status.asStateFlow()
 
     fun updatePolicy(enabled: Boolean, isFormOwner: Boolean) {
-        val shouldArm = enabled && isReleaseBuild && isFormOwner
+        synchronized(lock) {
+            settingEnabled = enabled
+            formOwner = isFormOwner
+        }
+        reconcileMonitoringState()
+    }
+
+    /**
+     * Pauses freeze monitoring while the activity is in the background (e.g., Android Settings,
+     * SAF backup picker, PrintManager) so Android's background app freezer never triggers a false
+     * reboot, and resumes immediately when the activity returns to the foreground.
+     */
+    fun setForegroundActive(active: Boolean) {
+        synchronized(lock) {
+            foregroundActive = active
+        }
+        reconcileMonitoringState()
+    }
+
+    private fun reconcileMonitoringState() {
+        var shouldArm = false
         var startLoop = false
+        var enabledSnapshot = true
 
         synchronized(lock) {
+            enabledSnapshot = settingEnabled
+            shouldArm = settingEnabled && isReleaseBuild && formOwner && foregroundActive
             if (shouldArm) {
                 if (!armed) {
                     armed = true
@@ -98,7 +124,7 @@ class BoardWatchdogController(
         val kernelWd = runCatching { checkKernelWatchdogPresent() }.getOrDefault(false)
         _status.update {
             it.copy(
-                settingEnabled = enabled,
+                settingEnabled = enabledSnapshot,
                 isReleaseBuild = isReleaseBuild,
                 isArmed = shouldArm,
                 recoveryMode = mode,

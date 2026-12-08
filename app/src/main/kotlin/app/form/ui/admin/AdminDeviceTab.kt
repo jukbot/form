@@ -744,7 +744,7 @@ private fun AdminPortHandoffCard(
             )
             FormSecondaryButton(
                 text = if (isEn) "Android Settings" else "ตั้งค่า Android",
-                icon = FormIcons.Settings,
+                icon = FormIcons.Tune,
                 modifier = Modifier.weight(1f),
                 minHeight = 52.dp,
                 onClick = onOpenAndroidSettings,

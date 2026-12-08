@@ -201,13 +201,23 @@ class AdminBlock6Test {
             commands += cmd
             true to "FORM_TAKEOVER_OK\nLEKA_ENABLED_OK"
         }
-        val takeover = runBlocking { KioskSystemController.claimKioskAsPrimary(context = null, shell = okShell) }
+        val takeover = runBlocking {
+            KioskSystemController.claimKioskAsPrimary(
+                context = null,
+                shell = okShell,
+                isZcBoard = { true },
+            )
+        }
         assertTrue(takeover.rootApplied)
         assertTrue(takeover.launcherSetToForm)
         assertTrue(commands.single().contains("set-home-activity app.form.kiosk/app.form.MainActivity"))
 
         val failTakeover = runBlocking {
-            KioskSystemController.claimKioskAsPrimary(context = null, shell = ShellExecutor { false to "Permission denied" })
+            KioskSystemController.claimKioskAsPrimary(
+                context = null,
+                shell = ShellExecutor { false to "Permission denied" },
+                isZcBoard = { true },
+            )
         }
         assertFalse(failTakeover.rootApplied)
 
