@@ -13,61 +13,70 @@
 
 ```mermaid
 flowchart TB
-    subgraph APP[":app — Android Application (UI, Orchestration, Storage & Kiosk Runtime)"]
-        direction TB
-        UI["Compose UI\nui.kiosk · ui.admin · ui.kit · harness"]
-        SESSION["Session & Flow\nScanSessionController · KioskFlowController"]
-        ADMIN["Admin & Settings\nAdminController · AppSettingsStore · BackupTransfer"]
-        POWER["Kiosk & Power\nLockTaskController · BoardWatchdogController\nKioskSystemController · IdlePowerController · KioskWatchdog"]
-        REPORT["Report & Audio\nReportPipeline · A4/58mm Renderers · Audio"]
-        DATA["Encrypted Storage\nRoom + SQLCipher · ReportFileManager"]
+    subgraph APP["📱 :app — Android Application"]
+        direction LR
+        UI["🖥️ Compose UI\nkiosk · admin · kit · harness"]
+        CTRL["🔄 Controllers\nScanSession · KioskFlow · Admin"]
+        KIOSK["🛡️ Kiosk & Power\nLockTask · Watchdog · IdlePower"]
+        DATA["🔒 Storage & Report\nRoom+SQLCipher · PDF/58mm · Audio"]
 
-        UI --> SESSION
-        UI --> ADMIN
-        UI --> POWER
-        SESSION --> REPORT
-        SESSION --> DATA
-        ADMIN --> DATA
-        ADMIN --> REPORT
+        UI --> CTRL
+        CTRL --> KIOSK
+        CTRL --> DATA
     end
 
-    subgraph HAL[":core-hal — Hardware Abstraction Layer (Android Library + JNI/C)"]
-        direction TB
-        SCALE["Scale Driver\nA70ScaleDevice · A70FrameParser"]
-        BIA["8-Point BIA Driver\nBmh05108Device · Bmh05108Protocol · D0Decoder"]
-        PRINTER["Printer Drivers\nEscPos58mmPrinter · UsbIppA4Printer · LanA4Printer"]
-        SERIAL["Serial Core & Discovery\nManagedSerialPort · SerialPortDiscovery · form_serial.c (JNI)"]
+    subgraph HAL["🔌 :core-hal — Hardware Abstraction (Library + JNI)"]
+        direction LR
+        SCALE["⚖️ Scale\nA70ScaleDevice"]
+        BIA["🧬 8-Point BIA\nBmh05108Device"]
+        PRINTER["🧾 Printers\n58mm · USB IPP · LAN A4"]
+        SERIAL["🧵 Serial & Discovery\nManagedSerialPort · Discovery · form_serial.c"]
 
         SCALE --> SERIAL
         BIA --> SERIAL
         PRINTER --> SERIAL
     end
 
-    subgraph MODEL[":core-model — Pure Kotlin JVM Domain (Zero Android Dependencies)"]
-        direction TB
-        DOMAIN["CanonicalScan · ScanEvaluator · PlausibilityGuard\nGuidanceEngine · ScanRepository · UnitFormatter\nPhoneNormalizer · KioskErrorCode"]
-    end
-
-    subgraph HW["Physical Hardware & Android OS"]
+    subgraph MODEL["🧠 :core-model — Pure Kotlin JVM (Zero Android Deps)"]
         direction LR
-        HW_SCALE["Weight Scale\nUART / USB-Serial"]
-        HW_BIA["8-Point BIA Module\nUART / USB-Serial"]
-        HW_PRINT["Printers\n58mm ESC/POS · USB IPP A4 · LAN A4"]
-        HW_OS["Android OS\nDevicePolicyManager (LockTask/Reboot)\nKernel /dev/watchdog"]
+        DOMAIN["📐 Domain & Rules\nCanonicalScan · ScanEvaluator · PlausibilityGuard\nGuidanceEngine · ScanRepository · UnitFormatter"]
     end
 
-    SESSION --> SCALE
-    SESSION --> BIA
-    ADMIN --> SERIAL
-    REPORT --> PRINTER
-    POWER --> HW_OS
+    subgraph HW["🛠️ Physical Hardware & Android OS"]
+        direction LR
+        HW_UART["🔌 UART / USB-Serial\nScale · BIA · 58mm"]
+        HW_A4["🖨️ A4 Printers\nUSB IPP · LAN"]
+        HW_OS["🤖 Android OS\nDevicePolicyManager · /dev/watchdog"]
+    end
 
-    APP --> MODEL
-    HAL --> MODEL
+    CTRL --> SCALE
+    CTRL --> BIA
+    DATA --> PRINTER
+    KIOSK --> HW_OS
 
-    SERIAL --> HW_SCALE
-    SERIAL --> HW_BIA
-    PRINTER --> HW_PRINT
+    APP -.->|uses| MODEL
+    HAL -.->|api| MODEL
+
+    SERIAL --> HW_UART
+    PRINTER --> HW_A4
+
+    classDef appBox fill:#EFF6FF,stroke:#93C5FD,stroke-width:2px,color:#1E3A8A
+    classDef appNode fill:#FFFFFF,stroke:#60A5FA,stroke-width:1.5px,color:#1E293B
+    classDef halBox fill:#FFFBEB,stroke:#FCD34D,stroke-width:2px,color:#78350F
+    classDef halNode fill:#FFFFFF,stroke:#F59E0B,stroke-width:1.5px,color:#1E293B
+    classDef modelBox fill:#ECFDF5,stroke:#6EE7B7,stroke-width:2px,color:#065F46
+    classDef modelNode fill:#FFFFFF,stroke:#10B981,stroke-width:1.5px,color:#1E293B
+    classDef hwBox fill:#F8FAFC,stroke:#CBD5E1,stroke-width:2px,color:#334155
+    classDef hwNode fill:#FFFFFF,stroke:#94A3B8,stroke-width:1.5px,color:#1E293B
+
+    class APP appBox
+    class UI,CTRL,KIOSK,DATA appNode
+    class HAL halBox
+    class SCALE,BIA,PRINTER,SERIAL halNode
+    class MODEL modelBox
+    class DOMAIN modelNode
+    class HW hwBox
+    class HW_UART,HW_A4,HW_OS hwNode
 ```
 
 - `:app` รวมหน้าจอ Jetpack Compose, ฐานข้อมูล Room ที่เข้ารหัสด้วย SQLCipher, ตัวควบคุมเซสชัน งานพิมพ์ รายงาน การจัดการพลังงาน, Android LockTask Mode (`DevicePolicyManager`) และ Freeze Watchdog มาตรฐาน Android
