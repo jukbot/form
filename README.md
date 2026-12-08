@@ -5,7 +5,7 @@
 - **Application ID:** `app.form.kiosk` (`versionCode` `4`, `versionName` `1.0.2`)
 - **Main Activity:** `app.form.kiosk/app.form.MainActivity` — แนวตั้ง, โหมด `HOME` launcher, Android LockTask Mode (`DevicePolicyManager`), USB Host และป้องกัน Activity recreate เมื่อเสียบ/ถอด USB (`android:configChanges`)
 - **Target & Packaging:** `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1`, ABI `arm64-v8a` เท่านั้น, ภาษา `th` และ `en`, ขนาด Release APK **`6.45 MiB` (`6.77 MB`)** รวมเสียงบรรยาย 42 ไฟล์แล้ว
-- **Codebase & Quality:** 111 ไฟล์ Kotlin (`~31.4K LOC`, ไม่มีไฟล์ UI เกิน `860` บรรทัด), Unit Tests ผ่านครบ **`115/115`** (`:core-model` 10 · `:core-hal` 23 · `:app` 82)
+- **Codebase & Quality:** 115 ไฟล์ Kotlin (`~31.5K LOC`, ไม่มีไฟล์ใดทั้งโปรเจกต์เกิน `922` บรรทัด และไม่มีไฟล์ UI เกิน `858` บรรทัด), Unit Tests ผ่านครบ **`115/115`** (`:core-model` 10 · `:core-hal` 23 · `:app` 82)
 - **Audio & Voice-Over:** เสียงบรรยาย 2 ภาษา ไทย/อังกฤษ (21 คลิปต่อภาษา, AAC M4A คุณภาพสูงสุด True VBR `q=127`) แยกช่องเล่นซ้อนกับเสียง BGM, Alert, Feedback และ Effect ได้ เปิด/ปิดและทดสอบได้ในหน้า Admin
 - **Admin PIN เริ่มต้น:** `0000` (เปลี่ยนเป็น 4–8 หลักได้ในหน้าตั้งค่า, แตะโลโก้ FORM 6 ครั้งภายใน 3 วินาทีเพื่อเข้าหน้า Admin)
 
@@ -15,10 +15,10 @@
 
 ```mermaid
 flowchart TB
-    subgraph APP["📱 :app — Android Application (87 Kotlin files)"]
+    subgraph APP["📱 :app — Android Application (91 Kotlin files)"]
         direction LR
         UI["🖥️ Compose UI\nkiosk · admin · kit · harness"]
-        CTRL["🔄 Controllers\nKioskFlow · KioskHistory\nScanSession · Admin"]
+        CTRL["🔄 Controllers\nKioskFlow · KioskHistory\nScanSession · Persistence · Admin"]
         KIOSK["🛡️ Kiosk & Power\nLockTask · Watchdog · IdlePower"]
         DATA["🔒 Storage & Report\nRoom+SQLCipher · ReportPipeline\nAudio & VoiceOver"]
 
@@ -81,14 +81,14 @@ flowchart TB
     class HW_UART,HW_A4,HW_OS hwNode
 ```
 
-- **`:app`** — หน้าจอ Jetpack Compose (แยกโมดูลย่อยชัดเจน `kiosk/`, `admin/`, `kit/` รวมถึง `FormSplitButton.kt`), ฐานข้อมูล Room เข้ารหัสด้วย SQLCipher, ตัวควบคุมเซสชัน (`KioskFlowController` + `KioskHistoryCoordinator`, `ScanSessionController`, `AdminController`), ระบบเสียงบรรยาย/เอฟเฟกต์/BGM, ระบบรายงาน `ReportPipeline` (ซ่อน `ReportPrintCoordinator` ภายใน), จัดการพลังงาน, Android LockTask Mode และ Freeze Watchdog
+- **`:app`** — หน้าจอ Jetpack Compose (แยกโมดูลย่อยชัดเจน `kiosk/`, `admin/`, `kit/` รวมถึง `FormSplitButton.kt`), ฐานข้อมูล Room เข้ารหัสด้วย SQLCipher, ตัวควบคุมเซสชัน (`KioskFlowController` + `KioskHistoryCoordinator`, `ScanSessionController` + `ScanSessionModels` + `ScanPersistenceCoordinator`, `AdminController`), ระบบเสียงบรรยาย/เอฟเฟกต์/BGM, ระบบรายงาน `ReportPipeline` (แยก `ReportLayoutModels`, `A4ReportModelBuilder`, `ThermalSlipModelBuilder` และซ่อน `ReportPrintCoordinator` ภายใน), จัดการพลังงาน, Android LockTask Mode และ Freeze Watchdog
 - **`:core-hal`** — คลาสเชื่อมต่อฮาร์ดแวร์ (`ScaleDevice`, `BiaDevice` พร้อม `cachedFirmwareVersion`, `ReportPrinter`), `SerialPortDiscovery` (ตรวจจับพอร์ตอัตโนมัติ `/dev/ttyUSB*`, `ttyAMA*`, `ttyACM*`, `ttyS*`) และไดรเวอร์ C/JNI สำหรับพอร์ตซีเรียล (`form_serial.c`, คอมไพล์เฉพาะ `arm64-v8a`)
 - **`:core-model`** — โมเดลข้อมูลและตรรกะคำนวณองค์ประกอบร่างกายบน Kotlin JVM (ไม่ผูกติด Android Framework)
 
 ### จุดเด่นด้านสถาปัตยกรรมและประสิทธิภาพ (`v1.0.2`)
 
-- **Unified Kiosk UI State & 60 fps Isolation:** `KioskFlowController` รวม state เป็น `KioskUiState` เดียว (ไม่เก็บ shadow flag) และแยก `KioskHistoryCoordinator` ออกมาโดยเฉพาะ พร้อมแยก `StateFlow` ความถี่สูง (`liveWeightKg`, BIA progress) ออกจาก root screen เพื่อไม่ให้เกิด recomposition ทั้งหน้าจอระหว่างชั่งและสแกน
-- **Deep ReportPipeline:** รวมการประกอบ metadata, เรนเดอร์ A4 PDF 2 หน้า / สลิป 58 mm, preview PDF bitmap cache และ `internal ReportPrintCoordinator` ไว้หลังอินเทอร์เฟซเดียว
+- **Unified Kiosk UI State & Isolated Session Persistence:** `KioskFlowController` รวม state เป็น `KioskUiState` เดียว (ไม่เก็บ shadow flag) และแยก `KioskHistoryCoordinator` ออกมาโดยเฉพาะ; `ScanSessionController` แยกโมเดลไป `ScanSessionModels` และแยก mutex-guarded DB commit / phone-rebind recalc ไป `internal ScanPersistenceCoordinator` พร้อมแยก `StateFlow` ความถี่สูง (`liveWeightKg`, BIA progress) ไม่ให้เกิด recomposition ทั้งหน้าจอระหว่างชั่งและสแกน
+- **Deep ReportPipeline & Focused Builders:** รวมการประกอบ metadata, เรนเดอร์ A4 PDF 2 หน้า / สลิป 58 mm, preview PDF bitmap cache และ `internal ReportPrintCoordinator` ไว้หลังอินเทอร์เฟซเดียว โดยแยก data schema (`ReportLayoutModels`), `A4ReportModelBuilder` และ `ThermalSlipModelBuilder` ออกจากกันชัดเจน
 - **Narrow Admin Boundary & Modular UI:** `AdminController` โฟกัสเฉพาะโดเมน/ฮาร์ดแวร์/DB โดยย้าย OS/Activity callbacks (เสียง, power tier, SAF, settings) ไปไว้ใน `AdminHostIntents` และแยกไฟล์ UI ขนาดใหญ่ทั้งหมดออกเป็นโมดูลย่อย (`KioskWeighingScreen`, `KioskBiaScanScreen`, `KioskBiaPostureCanvas`, `AdminCloudTab`, `AdminDataTab`, `AdminBackupDialogs`, `AdminGeneralTabs`, `AdminPortControls`, `AdminDiagnosticsCards`, `FormSplitButton`)
 - **Batched SQLCipher Operations:** `RoomScanRepository` ลบหลายรายการแบบ single transaction (`129.3 ms -> 14.6 ms` พร้อมลบไฟล์ PDF แบบรวมครั้งเดียว) และ preload โปรไฟล์ผู้ใช้ก่อน `importBackup` (`616.2 ms -> 519.4 ms`)
 
