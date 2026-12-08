@@ -36,3 +36,6 @@ keystore.properties
 .DS_Store
 **/.DS_Store
 *.log
+
+# Graphify cache
+graphify-out/
