@@ -1,27 +1,17 @@
-# Keep SQLCipher JNI & Room support classes
--keep class net.zetetic.** { *; }
--keep class net.sqlcipher.** { *; }
--keep class androidx.sqlite.** { *; }
+# SQLCipher Android (net.zetetic:sqlcipher-android) and kotlinx.serialization ship their own
+# consumer R8 rules; avoid broad wildcard keeps so R8 can shrink unused library & model code.
 
-# Keep kotlinx.serialization models & generated serializers for encrypted backup payloads and Room JSON
--keepattributes *Annotation*,InnerClasses,Signature
--dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
--keepclassmembers class * {
-    @kotlinx.serialization.Serializable <fields>;
+# Guard enum name lookups (Room / SharedPreferences / kotlinx.serialization)
+-keepclassmembers enum app.form.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
 }
--keep,includedescriptorclasses class app.form.model.**$$serializer { *; }
--keepclassmembers class app.form.model.** {
-    *** Companion;
-}
--keep class app.form.model.** { *; }
 
-# Keep zip4j AES-256 backup/restore classes
--keep class net.lingala.zip4j.** { *; }
+# zip4j uses no reflection; only suppress optional JVM/POSIX warnings so R8 strips unused formats
 -dontwarn net.lingala.zip4j.**
 
-# Keep Android entrypoints & BuildConfig
+# Keep Android entrypoints
 -keep class app.form.FormApplication { *; }
 -keep class app.form.MainActivity { *; }
 -keep class app.form.power.BootCompletedReceiver { *; }
--keep class app.form.BuildConfig { *; }
+-keep class app.form.power.FormDeviceAdminReceiver { *; }

@@ -76,6 +76,12 @@ android {
     }
 
     packaging {
+        dex {
+            useLegacyPackaging = true
+        }
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += listOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
@@ -97,6 +103,8 @@ android {
 
     composeCompiler {
         stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+        includeSourceInformation = false
+        includeTraceMarkers = false
     }
 
     testOptions {
