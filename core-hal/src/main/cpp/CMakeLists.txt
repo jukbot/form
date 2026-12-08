@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.22.1)
+cmake_minimum_required(VERSION 3.31.6)
 project("form_serial" LANGUAGES C)
 
 add_library(form_serial SHARED form_serial.c)
