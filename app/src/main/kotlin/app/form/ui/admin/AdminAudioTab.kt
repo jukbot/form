@@ -84,8 +84,8 @@ fun AdminAudioTab(
             )
             HorizontalDivider(color = FormColors.DividerWarm)
             AdminSwitchRow(
-                title = if (isEn) "Voice-over Narration" else "เสียงพากย์ (Voice-over)",
-                subtitle = if (isEn) "Spoken guidance on each step (Thai voice only for now)" else "เสียงพากย์แนะนำแต่ละขั้นตอน (ปัจจุบันมีเฉพาะภาษาไทย)",
+                title = if (isEn) "Voice-over Narration" else "เสียงบรรยาย (Voice-over)",
+                subtitle = if (isEn) "Spoken guidance on each step (Thai voice only for now)" else "เสียงบรรยายแนะนำแต่ละขั้นตอน (ปัจจุบันมีเฉพาะภาษาไทย)",
                 checked = settings.voiceOverEnabled,
                 onCheckedChange = { onUpdateSettings(settings.copy(voiceOverEnabled = it)) },
             )
@@ -150,10 +150,10 @@ fun AdminAudioTab(
                         onClick = { sound.playBodyTypeEffect(BodyTypeEffect.AWW) },
                     )
                     FormSecondaryButton(
-                        text = if (isEn) "Test Voice" else "ทดสอบเสียงพากย์",
+                        text = if (isEn) "Test Voice" else "ทดสอบเสียงบรรยาย",
                         modifier = Modifier.weight(1f),
                         minHeight = 52.dp,
-                        onClick = { sound.playVoiceOver(VoiceCue.WELCOME_STANDBY, preview = true) },
+                        onClick = { sound.playVoiceOver(VoiceCue.WEIGH_START, preview = true) },
                     )
                 }
             }

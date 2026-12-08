@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Test
 class KioskVoiceCueTest {
 
     @Test
-    fun `VoiceCue defines all 31 pre-recorded Thai clips`() {
-        assertEquals(31, VoiceCue.entries.size)
+    fun `VoiceCue defines all 21 pre-recorded Thai clips`() {
+        assertEquals(21, VoiceCue.entries.size)
     }
 
     @Test
@@ -61,8 +61,7 @@ class KioskVoiceCueTest {
                 KioskFlowState(),
             ),
         )
-        assertEquals(
-            VoiceCue.WEIGH_LOCKED,
+        assertNull(
             resolveKioskVoiceCue(
                 ScanSessionState(stage = SessionStage.WEIGHING, lockedWeightKg = 68.5),
                 KioskFlowState(),
@@ -80,6 +79,12 @@ class KioskVoiceCueTest {
             resolveKioskVoiceCue(
                 ScanSessionState(stage = SessionStage.BIA_SCANNING, biaPhase = BiaScanPhase.MEASURING_100KHZ),
                 KioskFlowState(),
+            ),
+        )
+        assertNull(
+            resolveKioskVoiceCue(
+                ScanSessionState(stage = SessionStage.RESULT),
+                KioskFlowState(resultRoute = ResultSubRoute.SAVE_CHOICE),
             ),
         )
         assertEquals(
