@@ -83,6 +83,8 @@ import app.form.ui.kit.rememberReducedMotion
 import kotlin.math.pow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun KioskWeighingScreen(
@@ -95,27 +97,23 @@ fun KioskWeighingScreen(
     scanMode: ScanMode = ScanMode.FULL_BIA,
 ) {
     val reduceMotion = rememberReducedMotion()
-    val liveWeightKg by liveWeightFlow.collectAsState()
-    val shownKg = lockedWeightKg ?: liveWeightKg
     val isLocked = lockedWeightKg != null
-    val displayKg by animateFloatAsState(
-        targetValue = shownKg.toFloat(),
-        animationSpec = if (shownKg <= 0.2 || reduceMotion) {
-            snap()
+    // Derive coarse thresholds from the high-rate scale stream so KioskWeighingScreen only
+    // recomposes on coarse state transitions, while the animated 96.sp digits stay isolated in
+    // WeighingLiveReadout below.
+    val hasScaleActivity by remember(liveWeightFlow) {
+        liveWeightFlow.map { it > 0.5 }.distinctUntilChanged()
+    }.collectAsState(initial = liveWeightFlow.value > 0.5)
+    val hasPersonWeight by remember(liveWeightFlow) {
+        liveWeightFlow.map { it > 2.0 }.distinctUntilChanged()
+    }.collectAsState(initial = liveWeightFlow.value > 2.0)
+    val popEnter = remember(reduceMotion) {
+        if (reduceMotion) {
+            fadeIn(tween(140))
         } else {
-            tween(durationMillis = 120, easing = FormMotion.EaseOutStrong)
-        },
-        label = "live_weight_smooth",
-    )
-    val formatted = UnitFormatter.formatWeight(displayKg.toDouble(), unitSystem)
-    val splitParts = formatted.split(" ")
-    val numericPart = splitParts.firstOrNull() ?: formatted
-    val unitPart = splitParts.getOrNull(1) ?: ""
-    val popEnter = if (reduceMotion) {
-        fadeIn(tween(140))
-    } else {
-        fadeIn(tween(FormMotion.DURATION_ENTER_MS, easing = FormMotion.EaseOutStrong)) +
-            scaleIn(tween(FormMotion.DURATION_ENTER_MS, easing = FormMotion.EaseOutStrong), initialScale = 0.94f)
+            fadeIn(tween(FormMotion.DURATION_ENTER_MS, easing = FormMotion.EaseOutStrong)) +
+                scaleIn(tween(FormMotion.DURATION_ENTER_MS, easing = FormMotion.EaseOutStrong), initialScale = 0.94f)
+        }
     }
 
     Column(
@@ -165,8 +163,8 @@ fun KioskWeighingScreen(
                         text = when {
                             isLocked && isEn -> "Weight locked"
                             isLocked -> "ล็อกน้ำหนักแล้ว"
-                            shownKg <= 0.5 && isEn -> "Waiting for weight..."
-                            shownKg <= 0.5 -> "รอขึ้นยืนบนแท่น..."
+                            !hasScaleActivity && isEn -> "Waiting for weight..."
+                            !hasScaleActivity -> "รอขึ้นยืนบนแท่น..."
                             isEn -> "Stabilizing..."
                             else -> "กำลังตรวจค่านิ่ง..."
                         },
@@ -193,37 +191,18 @@ fun KioskWeighingScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Text(
-                    text = if (shownKg <= 0.2) "00.0" else numericPart,
-                    fontFamily = SpaceGrotesk,
-                    fontSize = 96.sp,
-                    lineHeight = 96.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = FormColors.CharcoalInk,
-                    style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = unitPart,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = FormColors.InkSecondary,
-                    modifier = Modifier.padding(bottom = 14.dp),
-                )
-            }
+            WeighingLiveReadout(
+                liveWeightFlow = liveWeightFlow,
+                lockedWeightKg = lockedWeightKg,
+                unitSystem = unitSystem,
+                reduceMotion = reduceMotion,
+            )
 
             // Fixed-height wave/lock stability strip (zero layout shift; smooth 160ms crossfade;
             // zero infinite animation when waiting or locked)
             val stripState = when {
                 isLocked -> 2
-                shownKg > 0.5 -> 1
+                hasScaleActivity -> 1
                 else -> 0
             }
             Crossfade(
@@ -273,7 +252,7 @@ fun KioskWeighingScreen(
                 modifier = Modifier.align(Alignment.CenterHorizontally),
             ) {
                 previousScan?.let { prev ->
-                    val deltaKg = (lockedWeightKg ?: shownKg) - prev.weightKg
+                    val deltaKg = (lockedWeightKg ?: 0.0) - prev.weightKg
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -304,7 +283,7 @@ fun KioskWeighingScreen(
             exit = fadeOut(tween(100)),
         ) {
             val safeHeight = (heightCm ?: 0).coerceAtLeast(1)
-            val bmi = (lockedWeightKg ?: shownKg) / (safeHeight / 100.0).pow(2)
+            val bmi = (lockedWeightKg ?: 0.0) / (safeHeight / 100.0).pow(2)
             val bmiStatus = when {
                 bmi < 18.5 -> MetricStatus.LOW
                 bmi > 22.9 -> MetricStatus.HIGH
@@ -348,7 +327,7 @@ fun KioskWeighingScreen(
                     .weight(1f),
                 contentAlignment = Alignment.Center,
             ) {
-                WeighingPostureIllustration(hasWeight = shownKg > 2.0)
+                WeighingPostureIllustration(hasWeight = isLocked || hasPersonWeight)
             }
             Text(
                 text = if (isEn) {
@@ -371,6 +350,60 @@ fun KioskWeighingScreen(
                 if (isEn) "Stand still for 2–3 seconds so weight can lock accurately" else "ยืนนิ่ง 2–3 วินาที เพื่อให้เครื่องล็อกน้ำหนักได้แม่นยำ"
             },
             icon = FormIcons.Accessibility,
+        )
+    }
+}
+
+/**
+ * Isolated leaf composable so 60fps weight-smoothing recompositions never invalidate the rest
+ * of [KioskWeighingScreen].
+ */
+@Composable
+private fun WeighingLiveReadout(
+    liveWeightFlow: StateFlow<Double>,
+    lockedWeightKg: Double?,
+    unitSystem: UnitSystem,
+    reduceMotion: Boolean,
+) {
+    val liveWeightKg by liveWeightFlow.collectAsState()
+    val shownKg = lockedWeightKg ?: liveWeightKg
+    val displayKg by animateFloatAsState(
+        targetValue = shownKg.toFloat(),
+        animationSpec = if (shownKg <= 0.2 || reduceMotion) {
+            snap()
+        } else {
+            tween(durationMillis = 120, easing = FormMotion.EaseOutStrong)
+        },
+        label = "live_weight_smooth",
+    )
+    val formatted = UnitFormatter.formatWeight(displayKg.toDouble(), unitSystem)
+    val splitIdx = formatted.indexOf(' ')
+    val numericPart = if (splitIdx >= 0) formatted.substring(0, splitIdx) else formatted
+    val unitPart = if (splitIdx >= 0) formatted.substring(splitIdx + 1) else ""
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            text = if (shownKg <= 0.2) "00.0" else numericPart,
+            fontFamily = SpaceGrotesk,
+            fontSize = 96.sp,
+            lineHeight = 96.sp,
+            fontWeight = FontWeight.Bold,
+            color = FormColors.CharcoalInk,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = unitPart,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Bold,
+            color = FormColors.InkSecondary,
+            modifier = Modifier.padding(bottom = 14.dp),
         )
     }
 }
@@ -469,11 +502,12 @@ fun KioskBiaScanScreen(
         BiaScanPhase.MEASURING_100KHZ -> (0.55f + (measureElapsedSec - 4).coerceAtLeast(0) * 0.08f).coerceAtMost(0.88f)
         BiaScanPhase.COMPUTING -> 0.96f
     }
-    val animatedProgress by animateFloatAsState(
+    val animatedProgressState = animateFloatAsState(
         targetValue = progressFraction,
         animationSpec = if (reduceMotion || isWaitingForGrip) snap() else tween(280, easing = FormMotion.EaseOutStrong),
         label = "bia_progress_bar",
     )
+    val progressProvider: () -> Float = { animatedProgressState.value }
 
     val segments = remember(isEn) {
         if (isEn) {
@@ -631,7 +665,8 @@ fun KioskBiaScanScreen(
             BiaProgressFooter(
                 isWaitingForGrip = isWaitingForGrip,
                 statusLabel = statusLabel,
-                animatedProgress = animatedProgress,
+                hasProgress = progressFraction > 0f,
+                progressProvider = progressProvider,
                 reduceMotion = reduceMotion,
             )
         }
@@ -830,7 +865,8 @@ private fun BiaCueSlotBanner(
 private fun BiaProgressFooter(
     isWaitingForGrip: Boolean,
     statusLabel: String,
-    animatedProgress: Float,
+    hasProgress: Boolean,
+    progressProvider: () -> Float,
     reduceMotion: Boolean,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -861,23 +897,29 @@ private fun BiaProgressFooter(
                 )
             }
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = "${(animatedProgress * 100).toInt()}%",
-                fontFamily = SpaceGrotesk,
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = FormColors.InkSecondary,
-                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                maxLines = 1,
-            )
+            BiaProgressPercentText(progressProvider = progressProvider)
         }
 
         BiaStripedProgressBar(
-            progress = animatedProgress,
+            hasProgress = hasProgress,
+            progressProvider = progressProvider,
             reduceMotion = reduceMotion,
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+@Composable
+private fun BiaProgressPercentText(progressProvider: () -> Float) {
+    Text(
+        text = "${(progressProvider() * 100).toInt()}%",
+        fontFamily = SpaceGrotesk,
+        fontSize = 20.sp,
+        fontWeight = FontWeight.Bold,
+        color = FormColors.InkSecondary,
+        style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
+        maxLines = 1,
+    )
 }
 
 /**
@@ -886,11 +928,12 @@ private fun BiaProgressFooter(
  */
 @Composable
 private fun BiaStripedProgressBar(
-    progress: Float,
+    hasProgress: Boolean,
+    progressProvider: () -> Float,
     reduceMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val stripePhaseState = if (reduceMotion || progress <= 0f) {
+    val stripePhaseState = if (reduceMotion || !hasProgress) {
         remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
     } else {
         val transition = rememberInfiniteTransition(label = "bia_stripe_transition")
@@ -914,7 +957,7 @@ private fun BiaStripedProgressBar(
             .border(2.dp, FormColors.CharcoalInk, shape),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val fillWidth = size.width * progress.coerceIn(0f, 1f)
+            val fillWidth = size.width * progressProvider().coerceIn(0f, 1f)
             if (fillWidth <= 0f) return@Canvas
 
             val stripeWidth = 12.dp.toPx()

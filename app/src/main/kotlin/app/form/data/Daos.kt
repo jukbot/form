@@ -28,6 +28,9 @@ interface UserDao {
     @Upsert
     suspend fun upsert(user: UserEntity)
 
+    @Upsert
+    suspend fun upsertAll(users: List<UserEntity>)
+
     @Query("UPDATE users SET phone_normalized = :newPhone, updated_at_utc = :nowUtc WHERE user_uuid = :userUuid")
     suspend fun updatePhone(userUuid: String, newPhone: String, nowUtc: Long)
 
@@ -77,6 +80,9 @@ interface ScanDao {
     @Query("SELECT * FROM scans WHERE scan_uuid = :scanUuid LIMIT 1")
     suspend fun findByUuid(scanUuid: String): ScanEntity?
 
+    @Query("SELECT * FROM scans WHERE scan_uuid IN (:scanUuids)")
+    suspend fun findByUuids(scanUuids: List<String>): List<ScanEntity>
+
     @Query("SELECT COUNT(*) FROM scans WHERE user_uuid = :userUuid")
     suspend fun countForUser(userUuid: String): Int
 
@@ -95,6 +101,9 @@ interface ScanDao {
     @Query("DELETE FROM scans WHERE scan_uuid = :scanUuid")
     suspend fun deleteByUuid(scanUuid: String): Int
 
+    @Query("DELETE FROM scans WHERE scan_uuid IN (:scanUuids)")
+    suspend fun deleteByUuids(scanUuids: List<String>): Int
+
     @Query("DELETE FROM scans WHERE user_uuid = :userUuid")
     suspend fun deleteForUser(userUuid: String): Int
 
@@ -106,6 +115,9 @@ interface ScanDao {
 interface AuditLogDao {
     @Insert
     suspend fun insert(entry: AuditLogEntity)
+
+    @Insert
+    suspend fun insertAll(entries: List<AuditLogEntity>)
 
     @Query("SELECT * FROM audit_log ORDER BY created_at_utc DESC, log_id DESC LIMIT :limit")
     suspend fun listRecent(limit: Int): List<AuditLogEntity>

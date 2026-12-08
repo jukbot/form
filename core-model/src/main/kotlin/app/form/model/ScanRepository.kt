@@ -159,6 +159,13 @@ interface ScanRepository {
     ): Pair<List<CanonicalScan>, List<UserProfile>>
     suspend fun getLatestScanEpochMs(): Long?
     suspend fun deleteScan(scanUuid: String, nowEpochMs: Long): Boolean
+    suspend fun deleteScans(scanUuids: Collection<String>, nowEpochMs: Long): Int {
+        var deleted = 0
+        for (id in scanUuids) {
+            if (deleteScan(id, nowEpochMs)) deleted++
+        }
+        return deleted
+    }
     suspend fun deleteUserAndScans(userUuid: String, nowEpochMs: Long): List<String>
     suspend fun deleteAllData(nowEpochMs: Long)
     suspend fun renameOrMergePhone(

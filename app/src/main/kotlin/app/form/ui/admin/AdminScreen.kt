@@ -367,7 +367,6 @@ fun AdminScreen(
                                     },
                                 )
                                 AdminTab.DEVICE -> {
-                                    val liveWeightKg by liveWeightKgFlow.collectAsState()
                                     val powerStatus by powerStatusFlow.collectAsState()
                                     val boardWatchdogStatus by boardWatchdogStatusFlow.collectAsState()
                                     val lockTaskStatus by lockTaskStatusFlow.collectAsState()
@@ -376,7 +375,7 @@ fun AdminScreen(
                                         controller = controller,
                                         settings = settings,
                                         standingOnScale = standingOnScale,
-                                        liveWeightKg = liveWeightKg,
+                                        liveWeightKgFlow = liveWeightKgFlow,
                                         powerStatus = powerStatus,
                                         boardWatchdogStatus = boardWatchdogStatus,
                                         lockTaskStatus = lockTaskStatus,

@@ -703,14 +703,8 @@ class AdminController(
         }
     }
 
-    suspend fun deleteScansWithReports(scanUuids: Collection<String>): Int {
-        val now = clockMs()
-        var deletedCount = 0
-        scanUuids.forEach { id ->
-            if (repository.deleteScan(id, now)) deletedCount++
-        }
-        return deletedCount
-    }
+    suspend fun deleteScansWithReports(scanUuids: Collection<String>): Int =
+        repository.deleteScans(scanUuids, clockMs())
 
     suspend fun deleteAllDataWithReports() {
         repository.deleteAllData(clockMs())

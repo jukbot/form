@@ -21,8 +21,8 @@ android {
         applicationId = "app.form.kiosk"
         minSdk = 30
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.0.1"
+        versionCode = 4
+        versionName = "1.0.2"
 
         val buildDayEpochMs = (System.currentTimeMillis() / 86_400_000L) * 86_400_000L
         buildConfigField("long", "BUILD_TIME_MS", "${buildDayEpochMs}L")

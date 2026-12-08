@@ -2,7 +2,7 @@
 
 แอปพลิเคชัน Android Kiosk สำหรับเครื่องวัดองค์ประกอบร่างกาย FORM (รองรับ ZC-356 / RK3566, Raspberry Pi 5 และบอร์ด Android 11+ ทั่วไป)
 
-- **Application ID:** `app.form.kiosk` (`versionCode` `3`, `versionName` `1.0.1`)
+- **Application ID:** `app.form.kiosk` (`versionCode` `4`, `versionName` `1.0.2`)
 - **Main Activity:** `app.form.kiosk/app.form.MainActivity` — แนวตั้ง, โหมด `HOME` launcher, Android LockTask Mode (`DevicePolicyManager`), USB Host และป้องกัน Activity recreate เมื่อเสียบ/ถอด USB (`android:configChanges`)
 - **Target & Packaging:** `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1`, ABI `arm64-v8a` เท่านั้น, ภาษา `th` และ `en`
 - **Audio & Voice-Over:** เสียงบรรยาย 2 ภาษา ไทย/อังกฤษ (21 คลิปต่อภาษา, AAC M4A คุณภาพสูงสุด True VBR `q=127`) แยกช่องเล่นซ้อนกับเสียง BGM, Alert, Feedback และ Effect ได้ เปิด/ปิดและทดสอบได้ในหน้า Admin

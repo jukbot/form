@@ -102,6 +102,36 @@ class RoomScanRepository(
         deleted
     }
 
+    override suspend fun deleteScans(scanUuids: Collection<String>, nowEpochMs: Long): Int = withContext(Dispatchers.IO) {
+        val uniqueIds = scanUuids.distinct()
+        if (uniqueIds.isEmpty()) return@withContext 0
+        val deletedIds = db.withTransaction {
+            val removedIds = ArrayList<String>(uniqueIds.size)
+            for (chunk in uniqueIds.chunked(500)) {
+                val existing = scanDao.findByUuids(chunk)
+                if (existing.isEmpty()) continue
+                val existingIds = existing.map { it.scanUuid }
+                scanDao.deleteByUuids(existingIds)
+                auditLogDao.insertAll(
+                    existing.map { row ->
+                        AuditLogEntity(
+                            action = AuditAction.SCAN_DELETE.name,
+                            sourceRef = row.scanUuid,
+                            targetRef = row.userUuid,
+                            createdAtUtc = nowEpochMs,
+                        )
+                    },
+                )
+                removedIds.addAll(existingIds)
+            }
+            removedIds
+        }
+        if (deletedIds.isNotEmpty()) {
+            runCatching { onDeleteScanReports(deletedIds) }
+        }
+        deletedIds.size
+    }
+
     override suspend fun deleteUserAndScans(userUuid: String, nowEpochMs: Long): List<String> = withContext(Dispatchers.IO) {
         val scanUuids = db.withTransaction {
             val user = userDao.findByUuid(userUuid) ?: return@withTransaction emptyList()
@@ -326,8 +356,17 @@ class RoomScanRepository(
             var usersMerged = 0
             var usersSkipped = 0
             var scansImported = 0
+            val existingUsers = userDao.listAll()
+            val existingByPhone = HashMap<String, UserEntity>(existingUsers.size + payload.users.size)
+            val existingByUuid = HashMap<String, UserEntity>(existingUsers.size + payload.users.size)
+            for (u in existingUsers) {
+                existingByPhone[u.phoneNormalized] = u
+                existingByUuid[u.userUuid] = u
+            }
+
             val uuidMap = mutableMapOf<String, String>()
             val skippedUuids = mutableSetOf<String>()
+            val usersToUpsert = ArrayList<UserEntity>(payload.users.size)
 
             for (profile in payload.users) {
                 val norm = PhoneNormalizer.normalize(profile.phoneNormalized)
@@ -336,47 +375,52 @@ class RoomScanRepository(
                     skippedUuids.add(profile.userUuid)
                     continue
                 }
-                val existingByPhone = userDao.findByPhone(norm)
-                if (existingByPhone != null) {
+                val existingByPhoneMatch = existingByPhone[norm]
+                if (existingByPhoneMatch != null) {
                     if (conflictMode == BackupConflictMode.SKIP) {
                         usersSkipped++
                         skippedUuids.add(profile.userUuid)
                     } else {
-                        if (existingByPhone.pdpaAcceptedAtEpochMs == null && profile.pdpaAcceptedAtEpochMs != null) {
-                            userDao.upsert(
-                                existingByPhone.copy(
-                                    pdpaAcceptedAtEpochMs = profile.pdpaAcceptedAtEpochMs,
-                                    updatedAtUtc = nowEpochMs,
-                                ),
+                        if (existingByPhoneMatch.pdpaAcceptedAtEpochMs == null && profile.pdpaAcceptedAtEpochMs != null) {
+                            val updated = existingByPhoneMatch.copy(
+                                pdpaAcceptedAtEpochMs = profile.pdpaAcceptedAtEpochMs,
+                                updatedAtUtc = nowEpochMs,
                             )
+                            usersToUpsert.add(updated)
+                            existingByPhone[norm] = updated
+                            existingByUuid[updated.userUuid] = updated
                         }
                         usersMerged++
-                        uuidMap[profile.userUuid] = existingByPhone.userUuid
+                        uuidMap[profile.userUuid] = existingByPhoneMatch.userUuid
                     }
                 } else {
-                    val existingUuid = userDao.findByUuid(profile.userUuid)
-                    val resolvedUuid = if (existingUuid == null) profile.userUuid else UUID.randomUUID().toString()
+                    val resolvedUuid = if (existingByUuid[profile.userUuid] == null) {
+                        profile.userUuid
+                    } else {
+                        UUID.randomUUID().toString()
+                    }
                     val createdEntity = UserEntity.fromDomain(
                         profile = profile.copy(userUuid = resolvedUuid, phoneNormalized = norm),
                         nowEpochMs = birthYearReferenceMs,
                         createdAtUtc = nowEpochMs,
                     ).copy(updatedAtUtc = nowEpochMs)
-                    userDao.upsert(createdEntity)
+                    usersToUpsert.add(createdEntity)
+                    existingByPhone[norm] = createdEntity
+                    existingByUuid[resolvedUuid] = createdEntity
                     usersImported++
                     uuidMap[profile.userUuid] = resolvedUuid
                 }
             }
+            for (chunk in usersToUpsert.chunked(500)) {
+                userDao.upsertAll(chunk)
+            }
 
-            val userExistenceCache = mutableMapOf<String, Boolean>()
             val scansToInsert = ArrayList<ScanEntity>(payload.scans.size)
             for (scan in payload.scans) {
                 if (scan.userUuid in skippedUuids) continue
-                val targetUserUuid = uuidMap[scan.userUuid] ?: run {
-                    val exists = userExistenceCache.getOrPut(scan.userUuid) {
-                        userDao.findByUuid(scan.userUuid) != null
-                    }
-                    if (exists) scan.userUuid else null
-                } ?: continue
+                val targetUserUuid = uuidMap[scan.userUuid]
+                    ?: scan.userUuid.takeIf { it in existingByUuid }
+                    ?: continue
                 scansToInsert.add(
                     ScanEntity.fromDomain(
                         scan = scan.copy(userUuid = targetUserUuid),

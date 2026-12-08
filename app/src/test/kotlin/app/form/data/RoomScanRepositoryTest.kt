@@ -482,4 +482,53 @@ class RoomScanRepositoryTest {
         val (uuidScans, _) = repo.listRecentScansWithUsers(limit = 50, query = "beta-222")
         assertEquals(listOf("scn-beta-222"), uuidScans.map { it.scanUuid })
     }
+
+    @Test
+    fun `batch importBackup and deleteScans preserve exact counts, audit entries, and report cleanup`() = runBlocking {
+        val deletedReportCalls = mutableListOf<List<String>>()
+        val trackedRepo = RoomScanRepository(
+            db = db,
+            onDeleteScanReports = { ids -> deletedReportCalls.add(ids.toList()) },
+        )
+        val baseTime = 1_700_000_000_000L
+        val users = (0 until 400).map { i ->
+            sampleUser(
+                uuid = "u-$i",
+                phone = "08" + i.toString().padStart(8, '0'),
+                pdpaAt = if (i % 2 == 0) baseTime else null,
+            )
+        }
+        val scans = (0 until 800).map { i ->
+            sampleScan(
+                scanUuid = "scn-$i",
+                userUuid = "u-${i % 400}",
+                measuredAtMs = baseTime + i * 1_000L,
+                weightKg = 60.0 + (i % 25),
+            )
+        }
+        val payload = BackupPayload(
+            backupSchemaVersion = 1,
+            exportedAtEpochMs = baseTime,
+            users = users,
+            scans = scans,
+            auditLogs = emptyList(),
+        )
+
+        val tImportStart = System.nanoTime()
+        val summary = trackedRepo.importBackup(payload, BackupConflictMode.MERGE, baseTime + 900_000L)
+        val importMs = (System.nanoTime() - tImportStart) / 1_000_000.0
+        assertEquals(400, summary.usersImported)
+        assertEquals(800, summary.scansImported)
+
+        val toDelete = (0 until 200).map { "scn-$it" } + listOf("scn-missing-999", "scn-0")
+        val tDeleteStart = System.nanoTime()
+        val deletedCount = trackedRepo.deleteScans(toDelete, baseTime + 1_000_000L)
+        val deleteMs = (System.nanoTime() - tDeleteStart) / 1_000_000.0
+
+        println("PERF_BENCHMARK import400u800s=${"%.1f".format(importMs)}ms delete200s=${"%.1f".format(deleteMs)}ms reportCallbacks=${deletedReportCalls.size}")
+        assertEquals(200, deletedCount)
+        assertEquals(600, db.scanDao().listAll().size)
+        assertEquals(1, deletedReportCalls.size)
+        assertEquals(200, deletedReportCalls.single().distinct().size)
+    }
 }

@@ -54,6 +54,7 @@ import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSurfaceCard
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.formOutlinedFieldColors
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun AdminDeviceTab(
@@ -61,7 +62,7 @@ fun AdminDeviceTab(
     controller: AdminController,
     settings: AppSettings,
     standingOnScale: Boolean,
-    liveWeightKg: Double,
+    liveWeightKgFlow: StateFlow<Double>,
     powerStatus: PowerStatus,
     lastCrashLog: String?,
     hostIntents: AdminHostIntents,
@@ -106,7 +107,7 @@ fun AdminDeviceTab(
             isEn = isEn,
             settings = settings,
             standingOnScale = standingOnScale,
-            liveWeightKg = liveWeightKg,
+            liveWeightKgFlow = liveWeightKgFlow,
             console = console,
             onAutoDetectPorts = { controller.autoDetectSerialPorts(isEn) },
             onSavePorts = { scale, bia, thermal ->
@@ -117,7 +118,7 @@ fun AdminDeviceTab(
         AdminElectrodeSelfTestCard(
             isEn = isEn,
             console = console,
-            onRunSelfTest = { controller.runElectrodeSelfTest(liveWeightKg, isEn) },
+            onRunSelfTest = { controller.runElectrodeSelfTest(liveWeightKgFlow.value, isEn) },
             onRequestTare = { showTareConfirm = true },
         )
 
@@ -186,7 +187,7 @@ fun AdminDeviceTab(
             isEn = isEn,
             settings = settings,
             standingOnScale = standingOnScale,
-            liveWeightKg = liveWeightKg,
+            liveWeightKgFlow = liveWeightKgFlow,
             tareRunning = console.tareRunning,
             onDismiss = { showTareConfirm = false },
             onConfirmTare = {
@@ -200,7 +201,7 @@ fun AdminDeviceTab(
             isEn = isEn,
             settings = settings,
             standingOnScale = standingOnScale,
-            liveWeightKg = liveWeightKg,
+            liveWeightKgFlow = liveWeightKgFlow,
             mcuRestarting = console.mcuRestarting,
             onDismiss = { showMcuRestartConfirm = false },
             onConfirmRestart = {
@@ -372,7 +373,7 @@ private fun AdminPortHealthCard(
     isEn: Boolean,
     settings: AppSettings,
     standingOnScale: Boolean,
-    liveWeightKg: Double,
+    liveWeightKgFlow: StateFlow<Double>,
     console: AdminConsoleState,
     onAutoDetectPorts: () -> Unit,
     onSavePorts: (scalePort: String, biaPort: String, thermalPort: String) -> Unit,
@@ -410,15 +411,11 @@ private fun AdminPortHealthCard(
                 onClick = { showPortConfig = !showPortConfig },
             )
         }
-        PortHealthRow(
-            title = if (isEn) "Weight Scale (${settings.effectiveScalePort})" else "แท่นชั่งน้ำหนัก (${settings.effectiveScalePort})",
-            detail = if (standingOnScale) {
-                "${if (isEn) "Standing" else "มีคนยืน"} · ${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}"
-            } else {
-                "${if (isEn) "Idle" else "ว่าง"} · ${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}"
-            },
-            badge = if (standingOnScale) "ACTIVE" else "READY",
-            highlight = standingOnScale,
+        LiveScalePortHealthRow(
+            isEn = isEn,
+            settings = settings,
+            standingOnScale = standingOnScale,
+            liveWeightKgFlow = liveWeightKgFlow,
         )
         HorizontalDivider(color = FormColors.DividerWarm)
         PortHealthRow(
@@ -1196,15 +1193,36 @@ private fun AdminAboutDeviceCard(
 }
 
 @Composable
+private fun LiveScalePortHealthRow(
+    isEn: Boolean,
+    settings: AppSettings,
+    standingOnScale: Boolean,
+    liveWeightKgFlow: StateFlow<Double>,
+) {
+    val liveWeightKg by liveWeightKgFlow.collectAsState()
+    PortHealthRow(
+        title = if (isEn) "Weight Scale (${settings.effectiveScalePort})" else "แท่นชั่งน้ำหนัก (${settings.effectiveScalePort})",
+        detail = if (standingOnScale) {
+            "${if (isEn) "Standing" else "มีคนยืน"} · ${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}"
+        } else {
+            "${if (isEn) "Idle" else "ว่าง"} · ${UnitFormatter.formatWeight(liveWeightKg, settings.unitSystem)}"
+        },
+        badge = if (standingOnScale) "ACTIVE" else "READY",
+        highlight = standingOnScale,
+    )
+}
+
+@Composable
 private fun AdminTareConfirmDialog(
     isEn: Boolean,
     settings: AppSettings,
     standingOnScale: Boolean,
-    liveWeightKg: Double,
+    liveWeightKgFlow: StateFlow<Double>,
     tareRunning: Boolean,
     onDismiss: () -> Unit,
     onConfirmTare: () -> Unit,
 ) {
+    val liveWeightKg by liveWeightKgFlow.collectAsState()
     val sound = LocalFormSound.current
     LaunchedEffect(Unit) {
         sound.playUserError()
@@ -1290,11 +1308,12 @@ private fun AdminMcuRestartConfirmDialog(
     isEn: Boolean,
     settings: AppSettings,
     standingOnScale: Boolean,
-    liveWeightKg: Double,
+    liveWeightKgFlow: StateFlow<Double>,
     mcuRestarting: Boolean,
     onDismiss: () -> Unit,
     onConfirmRestart: () -> Unit,
 ) {
+    val liveWeightKg by liveWeightKgFlow.collectAsState()
     val sound = LocalFormSound.current
     LaunchedEffect(Unit) {
         sound.playUserError()
