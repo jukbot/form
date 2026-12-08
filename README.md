@@ -149,6 +149,23 @@ export FORM_RELEASE_KEY_PASSWORD='your-key-password'
 
 Mac และเครื่อง ZC-356 ต้องอยู่ในเครือข่าย Wi-Fi/LAN เดียวกัน (หรือต่อสาย USB ตรง)
 
+### วิธีที่ 1: ใช้สคริปต์ `install-release.sh` (แนะนำ)
+
+สคริปต์จะ build Release APK, เชื่อมต่อ ADB (รองรับระบุ IP), ติดตั้ง (`adb install -r -d`), บังคับ AOT compile (`-m speed`) และเปิดแอปอัตโนมัติในคำสั่งเดียว:
+
+```bash
+# Build + ติดตั้ง + AOT Compile ลงเครื่องเดียวที่ต่ออยู่
+./install-release.sh
+
+# ระบุ IP เครื่องปลายทางผ่าน Remote ADB (เชื่อมต่อให้อัตโนมัติ)
+./install-release.sh 192.168.1.144:5555
+
+# กรณี build ไว้แล้วและต้องการลงหลายเครื่องโดยไม่ build ซ้ำ
+./install-release.sh --no-build 192.168.1.144:5555
+```
+
+### วิธีที่ 2: รันคำสั่ง ADB ด้วยตนเอง
+
 1. **เชื่อมต่อ Remote ADB** (ถ้าเครื่องยังไม่เปิดพอร์ต `5555` ให้เสียบ USB แล้วรัน `adb tcpip 5555` ก่อนหนึ่งครั้ง)
 
 ```bash
