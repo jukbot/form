@@ -1,10 +1,10 @@
 # FORM Body Scanner Kiosk (Android)
 
-แอปพลิเคชัน Android Kiosk สำหรับเครื่องวัดองค์ประกอบร่างกาย FORM บนบอร์ด ZC-356
+แอปพลิเคชัน Android Kiosk สำหรับเครื่องวัดองค์ประกอบร่างกาย FORM (รองรับ ZC-356, Raspberry Pi 5 และบอร์ด Android 11+ ทั่วไป)
 
 - Application ID คือ `app.form.kiosk` (`versionCode` `2`, `versionName` `0.2.0`)
-- Main Activity คือ `app.form.kiosk/app.form.MainActivity` รองรับแนวตั้ง โหมด `HOME` launcher และ USB Host
-- รองรับ `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 36`, ABI `arm64-v8a` และภาษา `th` กับ `en`
+- Main Activity คือ `app.form.kiosk/app.form.MainActivity` รองรับแนวตั้ง โหมด `HOME` launcher, Android LockTask Mode (`DevicePolicyManager`) และ USB Host
+- รองรับ `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1` (Android 37 minor `1`), ABI `arm64-v8a` และภาษา `th` กับ `en`
 - รหัสผ่านผู้ดูแลระบบเริ่มต้นคือ `0000` (เปลี่ยนเป็น 4 ถึง 8 หลักได้ในหน้าตั้งค่า)
 
 ## โครงสร้างโมดูลและฮาร์ดแวร์
@@ -90,17 +90,18 @@ flowchart TB
 - เครื่องพิมพ์สลิป 58 mm (`EscPos58mmPrinter`) เชื่อมต่อที่ `/dev/ttyS5`
 - เครื่องพิมพ์รายงาน A4 (`UsbIppA4Printer`) เชื่อมต่อผ่าน USB IPP และรองรับ Android `PrintManager` เป็นตัวสำรอง
 
-## สภาพแวดล้อมที่ต้องใช้
+## สภาพแวดล้อมและเวอร์ชันปัจจุบัน
 
-- JDK 17 (บน macOS Homebrew อยู่ที่ `/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home`)
-- Android SDK (`ANDROID_HOME=/opt/homebrew/share/android-commandlinetools`) พร้อม `platform-tools` (`adb`), Build Tools `36.0.0`, NDK `29.0.14206865` และ CMake `3.31.6`
-- Gradle Wrapper `./gradlew` (Gradle `8.14.8`, AGP `8.13.2`, Kotlin `2.3.21`)
+- **JDK:** JDK 17+ (target bytecode `Java 17`, รัน Gradle ได้ทั้ง JDK 17–25)
+- **Android SDK:** `ANDROID_HOME=/opt/homebrew/share/android-commandlinetools` พร้อม `platform-tools` (`adb`), `compileSdk 37.1`, Build Tools `37.0.0`, NDK `29.0.14206865` และ CMake `3.31.6`
+- **Build Toolchain:** Gradle `9.9.3` (`./gradlew`), AGP `9.5.3`, Kotlin `2.5.0`, KSP `2.3.15`
+- **Core Libraries:** Jetpack Compose BOM `2026.12.00`, Coroutines `1.11.0`, Kotlinx Serialization `1.13.0`, Core KTX `1.19.1`, Lifecycle `2.11.1`, Activity Compose `1.13.0`, Room `2.8.5`, SQLCipher `4.21.0`, SQLite `2.7.1`, Zip4j `2.11.6`
+- **Testing:** JUnit `6.1.3`, JUnit 4 `4.13.2`, Robolectric `4.18.1`
 
 หากยังไม่ได้ตั้งค่าตัวแปรสภาพแวดล้อมใน shell ให้ตั้งค่าก่อนรันคำสั่ง `./gradlew`
 
 ```bash
 cd android
-export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
 export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
@@ -157,7 +158,7 @@ export FORM_RELEASE_KEY_PASSWORD='your-key-password'
 
 โดยค่าเริ่มต้น `:app:assembleRelease` จะล้มเหลวหากไม่มีค่า signing ของ Release เพื่อป้องกันการปล่อยแอปที่เซ็นด้วย debug key หากต้องการทดสอบ build Release บนเครื่องพัฒนา ให้ส่ง flag `-PallowDebugReleaseSigning=true`
 
-คำเตือนก่อนติดตั้งบิลด์ Release ลงเครื่องจริง บิลด์ Release จะเปิดการทำงานของบอร์ด watchdog (`com.zc.open_and_eat_dog` ส่งสัญญาณทุก 6 วินาที) เมื่อเปิดใช้งานในการตั้งค่าและ FORM เป็นเจ้าของพอร์ต ควรสั่งปิด watchdog ก่อนปิดแอปหรืออัปเดตแอปผ่าน ADB
+คำเตือนก่อนติดตั้งบิลด์ Release ลงเครื่องจริง บิลด์ Release จะเปิดการทำงานของ Android Freeze Watchdog (เช็ก UI thread ทุก 5 วินาที และกู้คืนเมื่อค้างเกิน 30 วินาที และพักอัตโนมัติเมื่อแอปอยู่เบื้องหลัง) หากกำลังซ่อมบำรุงสามารถเปิด **โหมดซ่อมบำรุง (Maintenance Mode)** ในหน้า Admin ได้ทันที
 
 ```bash
 ./gradlew :app:assembleRelease -PallowDebugReleaseSigning=true --console=plain
@@ -217,14 +218,13 @@ adb devices -l
 
 4. ติดตั้ง Release APK ขึ้นเครื่องจริงผ่าน Remote ADB
 
-คำเตือนก่อนรัน หากเครื่อง ZC-356 กำลังรันเวอร์ชัน Release ที่เปิด hardware watchdog อยู่ ให้ส่ง broadcast ปิด watchdog ก่อน เพื่อไม่ให้คำสั่ง `force-stop` กระตุ้นให้บอร์ดรีบูต
-
 ```bash
-adb -s <device-ip>:5555 shell am broadcast -a com.zc.close_dog
 adb -s <device-ip>:5555 install -r -d app/build/outputs/apk/release/app-release.apk
 adb -s <device-ip>:5555 shell am force-stop app.form.kiosk
 adb -s <device-ip>:5555 shell am start -n app.form.kiosk/app.form.MainActivity
 ```
+
+*(หมายเหตุ: หากต้องการเปิดใช้ Android LockTask Mode + Device Owner Watchdog Reboot แบบมาตรฐานบนเครื่องใหม่ ให้รันครั้งเดียวหลังติดตั้ง: `adb -s <device-ip>:5555 shell dpm set-device-owner app.form.kiosk/app.form.power.FormDeviceAdminReceiver`)*
 
 5. กรณีสลับระหว่าง Debug และ Release APK แล้วเจอ error `INSTALL_FAILED_UPDATE_INCOMPATIBLE`
 
