@@ -529,6 +529,7 @@ class MainActivity : ComponentActivity() {
         container.boardWatchdog.setForegroundActive(false)
         container.music.stop()
         container.soundManager.stopEffect()
+        container.soundManager.stopVoiceOver()
     }
 
     override fun onDestroy() {
@@ -542,6 +543,7 @@ class MainActivity : ComponentActivity() {
         powerController.release()
         container.music.stop()
         container.soundManager.stopEffect()
+        container.soundManager.stopVoiceOver()
         if (isFinishing && remainingActivities <= 0) {
             container.boardWatchdog.disarmForShutdown()
             // Close hardware FDs on an uncancelled IO scope because lifecycleScope is cancelled in onDestroy.

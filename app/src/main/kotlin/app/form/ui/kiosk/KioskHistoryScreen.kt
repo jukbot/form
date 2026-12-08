@@ -78,7 +78,6 @@ import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSegmentedControl
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.ceil
@@ -382,8 +381,6 @@ fun KioskHistoryScreen(
                     minHeight = 68.dp,
                 )
             }
-
-            FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "history"))
         }
 
         if (showDeleteConfirm) {

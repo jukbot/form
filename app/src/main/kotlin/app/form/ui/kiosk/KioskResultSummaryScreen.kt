@@ -21,6 +21,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +46,6 @@ import app.form.ui.kit.FormMotion
 import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.MetricStatus
 import app.form.ui.kit.rememberReducedMotion
 import kotlin.math.roundToInt
@@ -108,7 +109,7 @@ fun KioskResultScreen(
                     previousScan = previousScan,
                     milestone = milestone,
                     isFullBia = isFullBia,
-                    revealFraction = reveal.value,
+                    revealProvider = { reveal.value },
                     isEn = isEn,
                     unitSystem = unitSystem,
                 )
@@ -137,8 +138,6 @@ fun KioskResultScreen(
             onOpenDetail = onOpenDetail,
             onContinueNext = onContinueNext,
         )
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "result"))
     }
 }
 
@@ -148,7 +147,7 @@ private fun ResultHeroCard(
     previousScan: CanonicalScan?,
     milestone: ConsistencyMilestone?,
     isFullBia: Boolean,
-    revealFraction: Float,
+    revealProvider: () -> Float,
     isEn: Boolean,
     unitSystem: UnitSystem,
 ) {
@@ -159,7 +158,6 @@ private fun ResultHeroCard(
     ) {
         if (isFullBia) {
             val score = (scan.bodyScore ?: 0).coerceIn(0, 100)
-            val animatedScore = (score * revealFraction).roundToInt()
             val scoreDelta = previousScan?.bodyScore?.let { score - it }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -177,10 +175,9 @@ private fun ResultHeroCard(
                         color = FormColors.OnDarkSecondary,
                     )
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = if (scan.bodyScore != null) animatedScore.toString() else "--",
-                            style = FormNumericTypography.heroScore.copy(fontFeatureSettings = "tnum"),
-                            color = FormColors.YellowPrimary,
+                        AnimatedScoreNumberText(
+                            score = if (scan.bodyScore != null) score else null,
+                            revealProvider = revealProvider,
                         )
                         Text(
                             text = " / 100",
@@ -197,7 +194,7 @@ private fun ResultHeroCard(
                                 modifier = Modifier
                                     .padding(bottom = 8.dp)
                                     .graphicsLayer {
-                                        alpha = ((revealFraction - 0.65f) / 0.35f).coerceIn(0f, 1f)
+                                        alpha = ((revealProvider() - 0.65f) / 0.35f).coerceIn(0f, 1f)
                                     }
                                     .clip(CircleShape)
                                     .background(FormColors.YellowSoft)
@@ -256,7 +253,7 @@ private fun ResultHeroCard(
 
                 ScoreRingCanvas(
                     score = score,
-                    progress = revealFraction,
+                    progressProvider = revealProvider,
                     modifier = Modifier.size(92.dp),
                 )
             }
@@ -295,6 +292,23 @@ private fun ResultHeroCard(
             }
         }
     }
+}
+
+@Composable
+private fun AnimatedScoreNumberText(
+    score: Int?,
+    revealProvider: () -> Float,
+) {
+    val displayedScore by remember(score) {
+        derivedStateOf {
+            score?.let { (it * revealProvider()).roundToInt().toString() } ?: "--"
+        }
+    }
+    Text(
+        text = displayedScore,
+        style = FormNumericTypography.heroScore.copy(fontFeatureSettings = "tnum"),
+        color = FormColors.YellowPrimary,
+    )
 }
 
 @Composable

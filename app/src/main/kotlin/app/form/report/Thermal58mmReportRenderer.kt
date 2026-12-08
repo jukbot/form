@@ -157,7 +157,7 @@ class Thermal58mmReportRenderer(context: Context) {
         )
 
         val width = EscPosBandEncoder.WIDTH_PX
-        val bitmap = Bitmap.createBitmap(width, MAX_BITMAP_HEIGHT_PX, Bitmap.Config.ARGB_8888)
+        val bitmap = Bitmap.createBitmap(width, MAX_BITMAP_HEIGHT_PX, Bitmap.Config.RGB_565)
         try {
             val c = Canvas(bitmap)
             c.drawColor(Color.WHITE)
@@ -327,7 +327,7 @@ class Thermal58mmReportRenderer(context: Context) {
 
     private fun monochromeRowsToBitmap(rows: List<ByteArray>, width: Int): Bitmap {
         val height = rows.size.coerceAtLeast(1)
-        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565)
         val pixels = IntArray(width)
         for (y in rows.indices) {
             val row = rows[y]

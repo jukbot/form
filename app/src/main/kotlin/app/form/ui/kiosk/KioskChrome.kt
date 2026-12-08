@@ -48,7 +48,6 @@ import app.form.ui.kit.FormModalScrim
 import app.form.ui.kit.FormNumericKeypad
 import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
-import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.KeypadMode
 import app.form.ui.kit.formOutlinedFieldColors
@@ -541,7 +540,6 @@ fun KioskErrorOverlay(
                 fontWeight = FontWeight.Medium,
                 color = FormColors.CharcoalInk,
             )
-            FormVoiceCaptionBar(text = "“${spec.voiceCaption}”")
             Spacer(Modifier.weight(1f))
             FormPrimaryButton(text = spec.primaryLabel, onClick = onPrimaryAction)
             if (spec.secondaryLabel != null && onSecondaryAction != null) {

@@ -61,7 +61,6 @@ import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSurfaceCard
 import app.form.ui.kit.FormToggleSwitch
-import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.FormWarningBanner
 import kotlinx.coroutines.delay
 
@@ -247,8 +246,6 @@ fun KioskSaveChoiceScreen(
             modifier = Modifier.fillMaxWidth(),
             minHeight = 56.dp,
         )
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "save"))
     }
 }
 
@@ -331,8 +328,6 @@ fun KioskPdpaConsentScreen(
                 minHeight = 76.dp,
             )
         }
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "consent"))
     }
 }
 
@@ -405,8 +400,6 @@ fun KioskPrintPickScreen(
             onClick = onSkipPrint,
             icon = FormIcons.Check,
         )
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "printpick"))
     }
 }
 
@@ -536,8 +529,6 @@ fun KioskA4PreviewScreen(
                 minHeight = 76.dp,
             )
         }
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "a4"))
     }
 }
 
@@ -602,8 +593,6 @@ fun KioskPrintingScreen(
                 )
             }
         }
-        Spacer(Modifier.size(20.dp))
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "print"))
     }
 }
 
@@ -740,7 +729,5 @@ fun KioskDoneScreen(
             onClick = onFinishNow,
             icon = FormIcons.Home,
         )
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "done"))
     }
 }

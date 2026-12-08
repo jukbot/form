@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -249,9 +250,17 @@ internal fun StaggeredEntrance(
 }
 
 @Composable
-internal fun ScoreRingCanvas(score: Int, progress: Float = 1f, modifier: Modifier = Modifier) {
+internal fun ScoreRingCanvas(
+    score: Int,
+    progressProvider: () -> Float = { 1f },
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val stroke = remember(density) {
+        Stroke(width = with(density) { 10.dp.toPx() }, cap = StrokeCap.Round)
+    }
     Canvas(modifier = modifier) {
-        val strokePx = 10.dp.toPx()
+        val strokePx = stroke.width
         val inset = strokePx / 2f
         val ringSize = Size(size.width - strokePx, size.height - strokePx)
         drawArc(
@@ -261,16 +270,16 @@ internal fun ScoreRingCanvas(score: Int, progress: Float = 1f, modifier: Modifie
             useCenter = false,
             topLeft = Offset(inset, inset),
             size = ringSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            style = stroke,
         )
         drawArc(
             color = FormColors.YellowPrimary,
             startAngle = -90f,
-            sweepAngle = (score / 100f) * 360f * progress,
+            sweepAngle = (score / 100f) * 360f * progressProvider(),
             useCenter = false,
             topLeft = Offset(inset, inset),
             size = ringSize,
-            style = Stroke(width = strokePx, cap = StrokeCap.Round),
+            style = stroke,
         )
     }
 }
@@ -287,7 +296,7 @@ internal fun SegmentCalloutBox(
     val reduceMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
         animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
         label = "segment_callout_press",
@@ -297,8 +306,9 @@ internal fun SegmentCalloutBox(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
             }
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) FormColors.YellowPrimary else FormColors.SurfaceWhite)

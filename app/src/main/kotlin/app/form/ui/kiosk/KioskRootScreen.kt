@@ -1,17 +1,28 @@
 package app.form.ui.kiosk
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import app.form.admin.AppSettings
+import app.form.audio.LocalFormSound
+import app.form.audio.VoiceCue
 import app.form.model.Gender
 import app.form.model.KioskErrorCode
 import app.form.model.ScanHistoryRules
@@ -24,7 +35,11 @@ import app.form.session.StandbyRoute
 import app.form.theme.FormColors
 import app.form.ui.kit.FormMotion
 import app.form.ui.kit.rememberReducedMotion
+import kotlinx.coroutines.delay
 import java.util.TimeZone
+
+private const val VOICE_START_DELAY_MS = 150L
+private const val WELCOME_REPLAY_INTERVAL_MS = 15_000L
 
 private data class KioskRouteKey(
     val stage: SessionStage,
@@ -98,10 +113,44 @@ fun KioskRootScreen(
         memberConfirmVisible = state.stage == SessionStage.IDENTIFY && state.lookupResult != null,
     )
 
+    // Voice-over: one clip per visible screen. Key changes cancel the pending delay and stop the
+    // previous clip immediately, so fast tap-through only voices the screen the user lands on.
+    val sound = LocalFormSound.current
+    var welcomeTick by remember { mutableIntStateOf(0) }
+    var lastWelcomeMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(isStandbyVisible) {
+        if (!isStandbyVisible) welcomeTick = 0
+    }
+    val baseCue = resolveKioskVoiceCue(state, flow)
+    val voiceCue = if (isStandbyVisible && welcomeTick > 0) VoiceCue.WELCOME_STANDBY else baseCue
+    val voiceToken = if (voiceCue == VoiceCue.WELCOME_STANDBY) welcomeTick else 0
+    LaunchedEffect(voiceCue, voiceToken, settings.voiceOverEnabled, isEn) {
+        sound.stopVoiceOver()
+        if (voiceCue != null && settings.voiceOverEnabled) {
+            delay(VOICE_START_DELAY_MS)
+            sound.playVoiceOver(voiceCue)
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { sound.stopVoiceOver() }
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(FormColors.CreamBg),
+            .background(FormColors.CreamBg)
+            .pointerInput(isStandbyVisible) {
+                if (!isStandbyVisible) return@pointerInput
+                // Stepping on the scale auto-starts a scan, so the welcome clip plays on touch instead.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val now = SystemClock.uptimeMillis()
+                    if (lastWelcomeMs == 0L || now - lastWelcomeMs >= WELCOME_REPLAY_INTERVAL_MS) {
+                        lastWelcomeMs = now
+                        welcomeTick++
+                    }
+                }
+            },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             KioskTopBar(

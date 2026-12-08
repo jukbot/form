@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,7 +79,6 @@ import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSegmentedControl
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import java.util.Calendar
 import java.util.TimeZone
 import kotlin.math.ceil
@@ -150,19 +150,26 @@ internal fun HistoryScrollableChartCard(
         }
     }
 
-    val scrollPx = scrollAnim.value.coerceIn(0f, maxScrollPx)
-    val isAtLatest = !canScroll || scrollPx >= maxScrollPx - colPitchPx * 0.45f
+    val isAtLatest by remember(canScroll, maxScrollPx, colPitchPx) {
+        derivedStateOf {
+            val s = scrollAnim.value.coerceIn(0f, maxScrollPx)
+            !canScroll || s >= maxScrollPx - colPitchPx * 0.45f
+        }
+    }
 
-    val firstVisIdx = if (viewportWidthPx > 0f && colPitchPx > 0f) {
-        floor(scrollPx / colPitchPx).toInt().coerceIn(0, (n - 1).coerceAtLeast(0))
-    } else {
-        0
+    val visibleRange by remember(n, viewportWidthPx, colPitchPx, maxScrollPx) {
+        derivedStateOf {
+            if (viewportWidthPx > 0f && colPitchPx > 0f && n > 0) {
+                val s = scrollAnim.value.coerceIn(0f, maxScrollPx)
+                val first = floor(s / colPitchPx).toInt().coerceIn(0, n - 1)
+                val last = (ceil((s + viewportWidthPx) / colPitchPx).toInt() - 1).coerceIn(first, n - 1)
+                first to last
+            } else {
+                0 to (n - 1).coerceAtLeast(0)
+            }
+        }
     }
-    val lastVisIdx = if (viewportWidthPx > 0f && colPitchPx > 0f) {
-        (ceil((scrollPx + viewportWidthPx) / colPitchPx).toInt() - 1).coerceIn(firstVisIdx, (n - 1).coerceAtLeast(0))
-    } else {
-        (n - 1).coerceAtLeast(0)
-    }
+    val (firstVisIdx, lastVisIdx) = visibleRange
 
     val weightValues = remember(chronological, unitSystem) {
         chronological.map { s -> UnitFormatter.convertWeight(s.weightKg, unitSystem) }
@@ -427,14 +434,51 @@ internal fun HistoryScrollableChartCard(
                 val triPath = remember { Path() }
                 val muscleDash = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f) }
                 val fatDash = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 6f), 0f) }
+                val selectionStroke = remember(density) { Stroke(width = with(density) { 2.dp.toPx() }) }
+                val solidSeriesStroke = remember(density) {
+                    Stroke(
+                        width = with(density) { 2.4.dp.toPx() },
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    )
+                }
+                val muscleSeriesStroke = remember(density, muscleDash) {
+                    Stroke(
+                        width = with(density) { 2.4.dp.toPx() },
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = muscleDash,
+                    )
+                }
+                val fatSeriesStroke = remember(density, fatDash) {
+                    Stroke(
+                        width = with(density) { 2.4.dp.toPx() },
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = fatDash,
+                    )
+                }
+                val markerStroke = remember(density) { Stroke(width = with(density) { 1.8.dp.toPx() }) }
+                val markerTriStroke = remember(density) {
+                    Stroke(width = with(density) { 1.8.dp.toPx() }, join = StrokeJoin.Round)
+                }
+                val leftFadeColors = remember {
+                    listOf(FormColors.SurfaceWhite.copy(alpha = 0.92f), Color.Transparent)
+                }
+                val rightFadeColors = remember {
+                    listOf(Color.Transparent, FormColors.SurfaceWhite.copy(alpha = 0.92f))
+                }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     if (n == 0 || colPitchPx <= 0f) return@Canvas
+                    val scrollPx = scrollAnim.value.coerceIn(0f, maxScrollPx)
                     val axisH = 24.dp.toPx()
                     val plotTotalH = (size.height - axisH).coerceAtLeast(60f)
                     val trackH = plotTotalH / 3f
 
-                    val startDraw = (firstVisIdx - 1).coerceAtLeast(0)
-                    val endDraw = (lastVisIdx + 1).coerceAtMost(n - 1)
+                    val drawFirstVis = floor(scrollPx / colPitchPx).toInt().coerceIn(0, n - 1)
+                    val drawLastVis = (ceil((scrollPx + size.width) / colPitchPx).toInt() - 1).coerceIn(drawFirstVis, n - 1)
+                    val startDraw = (drawFirstVis - 1).coerceAtLeast(0)
+                    val endDraw = (drawLastVis + 1).coerceAtMost(n - 1)
 
                     fun xOf(chronoIdx: Int): Float = (chronoIdx + 0.5f) * colPitchPx - scrollPx
 
@@ -442,18 +486,19 @@ internal fun HistoryScrollableChartCard(
                     if (selectedChronoIdx in startDraw..endDraw) {
                         val selX = xOf(selectedChronoIdx)
                         val bandW = (colPitchPx * 0.86f).coerceIn(28.dp.toPx(), 52.dp.toPx())
+                        val bandCorner = CornerRadius(10.dp.toPx(), 10.dp.toPx())
                         drawRoundRect(
                             color = FormColors.YellowSoft.copy(alpha = 0.85f),
                             topLeft = Offset(selX - bandW / 2f, 2.dp.toPx()),
                             size = Size(bandW, size.height - 4.dp.toPx()),
-                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+                            cornerRadius = bandCorner,
                         )
                         drawRoundRect(
                             color = FormColors.CharcoalInk,
                             topLeft = Offset(selX - bandW / 2f, 2.dp.toPx()),
                             size = Size(bandW, size.height - 4.dp.toPx()),
-                            cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                            style = Stroke(width = 2.dp.toPx()),
+                            cornerRadius = bandCorner,
+                            style = selectionStroke,
                         )
                     }
 
@@ -474,7 +519,7 @@ internal fun HistoryScrollableChartCard(
                         values: List<Double?>,
                         bounds: Pair<Double, Double>,
                         shape: MarkerShape,
-                        dashEffect: PathEffect?,
+                        seriesStroke: Stroke,
                     ) {
                         val trackTop = trackH * trackIndex
                         val topPad = 20.dp.toPx()
@@ -509,16 +554,10 @@ internal fun HistoryScrollableChartCard(
                             drawPath(
                                 path = seriesPath,
                                 color = FormColors.CharcoalInk,
-                                style = Stroke(
-                                    width = 2.4.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round,
-                                    pathEffect = dashEffect,
-                                ),
+                                style = seriesStroke,
                             )
                         }
 
-                        val strokeW = 1.8.dp.toPx()
                         for ((idx, pt, value) in visiblePoints) {
                             if (pt.x < -16f || pt.x > size.width + 16f) continue
                             val isSelected = idx == selectedChronoIdx
@@ -528,7 +567,7 @@ internal fun HistoryScrollableChartCard(
                                 MarkerShape.CIRCLE -> {
                                     drawCircle(color = fill, radius = r, center = pt)
                                     if (isSelected) {
-                                        drawCircle(color = FormColors.CharcoalInk, radius = r, center = pt, style = Stroke(width = strokeW))
+                                        drawCircle(color = FormColors.CharcoalInk, radius = r, center = pt, style = markerStroke)
                                     }
                                 }
                                 MarkerShape.SQUARE -> {
@@ -536,7 +575,7 @@ internal fun HistoryScrollableChartCard(
                                     val sz = Size(r * 2f, r * 2f)
                                     drawRect(color = fill, topLeft = tl, size = sz)
                                     if (isSelected) {
-                                        drawRect(color = FormColors.CharcoalInk, topLeft = tl, size = sz, style = Stroke(width = strokeW))
+                                        drawRect(color = FormColors.CharcoalInk, topLeft = tl, size = sz, style = markerStroke)
                                     }
                                 }
                                 MarkerShape.TRIANGLE -> {
@@ -547,7 +586,7 @@ internal fun HistoryScrollableChartCard(
                                     triPath.close()
                                     drawPath(triPath, color = fill)
                                     if (isSelected) {
-                                        drawPath(triPath, color = FormColors.CharcoalInk, style = Stroke(width = strokeW, join = StrokeJoin.Round))
+                                        drawPath(triPath, color = FormColors.CharcoalInk, style = markerTriStroke)
                                     }
                                 }
                             }
@@ -560,9 +599,9 @@ internal fun HistoryScrollableChartCard(
                         }
                     }
 
-                    drawSeries(0, weightValues, weightBounds, MarkerShape.CIRCLE, null)
-                    drawSeries(1, muscleValues, muscleBounds, MarkerShape.SQUARE, muscleDash)
-                    drawSeries(2, fatValues, fatBounds, MarkerShape.TRIANGLE, fatDash)
+                    drawSeries(0, weightValues, weightBounds, MarkerShape.CIRCLE, solidSeriesStroke)
+                    drawSeries(1, muscleValues, muscleBounds, MarkerShape.SQUARE, muscleSeriesStroke)
+                    drawSeries(2, fatValues, fatBounds, MarkerShape.TRIANGLE, fatSeriesStroke)
 
                     // Bottom Date Axis Labels
                     val dateBaselineY = plotTotalH + axisH * 0.72f
@@ -583,7 +622,7 @@ internal fun HistoryScrollableChartCard(
                     if (canScroll && scrollPx > 4f) {
                         drawRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(FormColors.SurfaceWhite.copy(alpha = 0.92f), Color.Transparent),
+                                colors = leftFadeColors,
                                 startX = 0f,
                                 endX = fadeW,
                             ),
@@ -594,7 +633,7 @@ internal fun HistoryScrollableChartCard(
                     if (canScroll && scrollPx < maxScrollPx - 4f) {
                         drawRect(
                             brush = Brush.horizontalGradient(
-                                colors = listOf(Color.Transparent, FormColors.SurfaceWhite.copy(alpha = 0.92f)),
+                                colors = rightFadeColors,
                                 startX = size.width - fadeW,
                                 endX = size.width,
                             ),
@@ -609,7 +648,7 @@ internal fun HistoryScrollableChartCard(
         // Bottom interactive Scrollbar (ONLY when > 8 scans; supports tap & drag scrubbing, NO left/right buttons)
         if (canScroll && maxScrollPx > 0f) {
             HistoryChartScrollbar(
-                scrollFraction = (scrollPx / maxScrollPx).coerceIn(0f, 1f),
+                scrollFractionProvider = { (scrollAnim.value.coerceIn(0f, maxScrollPx) / maxScrollPx).coerceIn(0f, 1f) },
                 visibleFraction = (VISIBLE_CHART_SLOTS.toFloat() / n.toFloat()).coerceIn(0.08f, 1f),
                 onScrubToFraction = { frac ->
                     hasUserSwiped = true
@@ -665,6 +704,8 @@ private fun LegendTrackRow(
                 fontSize = 11.sp,
                 color = FormColors.InkSecondary,
             )
+            val legendDashEffect = remember(dashPattern) { dashPattern?.let { PathEffect.dashPathEffect(it, 0f) } }
+            val triPath = remember { Path() }
             Canvas(modifier = Modifier.size(width = 36.dp, height = 10.dp)) {
                 val cy = size.height / 2f
                 drawLine(
@@ -672,7 +713,7 @@ private fun LegendTrackRow(
                     start = Offset(0f, cy),
                     end = Offset(size.width, cy),
                     strokeWidth = 2.dp.toPx(),
-                    pathEffect = dashPattern?.let { PathEffect.dashPathEffect(it, 0f) },
+                    pathEffect = legendDashEffect,
                 )
                 val cx = size.width / 2f
                 val r = 3.5.dp.toPx()
@@ -680,13 +721,12 @@ private fun LegendTrackRow(
                     MarkerShape.CIRCLE -> drawCircle(FormColors.CharcoalInk, r, Offset(cx, cy))
                     MarkerShape.SQUARE -> drawRect(FormColors.CharcoalInk, Offset(cx - r, cy - r), Size(r * 2f, r * 2f))
                     MarkerShape.TRIANGLE -> {
-                        val tri = Path().apply {
-                            moveTo(cx, cy - r * 1.15f)
-                            lineTo(cx + r * 1.05f, cy + r * 0.9f)
-                            lineTo(cx - r * 1.05f, cy + r * 0.9f)
-                            close()
-                        }
-                        drawPath(tri, FormColors.CharcoalInk)
+                        triPath.reset()
+                        triPath.moveTo(cx, cy - r * 1.15f)
+                        triPath.lineTo(cx + r * 1.05f, cy + r * 0.9f)
+                        triPath.lineTo(cx - r * 1.05f, cy + r * 0.9f)
+                        triPath.close()
+                        drawPath(triPath, FormColors.CharcoalInk)
                     }
                 }
             }
@@ -696,7 +736,7 @@ private fun LegendTrackRow(
 
 @Composable
 private fun HistoryChartScrollbar(
-    scrollFraction: Float,
+    scrollFractionProvider: () -> Float,
     visibleFraction: Float,
     onScrubToFraction: (Float) -> Unit,
     onTapToFraction: (Float) -> Unit,
@@ -741,7 +781,7 @@ private fun HistoryChartScrollbar(
             val thumbH = 12.dp.toPx()
             val thumbTop = (size.height - thumbH) / 2f
             val thumbW = (size.width * visibleFraction).coerceIn(32.dp.toPx(), size.width)
-            val thumbX = ((size.width - thumbW) * scrollFraction).coerceIn(0f, size.width - thumbW)
+            val thumbX = ((size.width - thumbW) * scrollFractionProvider().coerceIn(0f, 1f)).coerceIn(0f, size.width - thumbW)
             drawRoundRect(
                 color = FormColors.CharcoalInk,
                 topLeft = Offset(thumbX, thumbTop),

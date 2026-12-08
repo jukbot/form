@@ -46,7 +46,6 @@ import app.form.ui.kit.FormNumericKeypad
 import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.KeypadMode
 import app.form.ui.kit.drawDashedRoundBorder
@@ -166,8 +165,6 @@ fun KioskPhoneScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, if (historyMode) "history" else "phone"))
     }
 }
 
@@ -241,7 +238,6 @@ fun KioskConfirmMemberScreen(
             icon = FormIcons.Edit,
             modifier = Modifier.fillMaxWidth(),
         )
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "confirm"))
     }
 }
 
@@ -385,8 +381,6 @@ fun KioskProfileScreen(
                     minHeight = 80.dp,
                 )
             }
-
-            FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "profile"))
         }
 
         when (activeImeField) {

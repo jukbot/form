@@ -55,6 +55,8 @@ interface FormSoundPlayer {
     fun playBodyTypeEffect(effect: BodyTypeEffect, delayMs: Long = 0L)
     fun playScanResultSequence(scan: CanonicalScan)
     fun playKioskErrorCode(code: KioskErrorCode)
+    fun playVoiceOver(cue: VoiceCue?, preview: Boolean = false) {}
+    fun stopVoiceOver() {}
 }
 
 object NoOpFormSoundPlayer : FormSoundPlayer {
@@ -104,6 +106,7 @@ class FormSoundManager(
     @Volatile
     private var measureDoneId: Int = 0
 
+    private val voiceOver = VoiceOverPlayer(appContext, settingsProvider)
     private val loadedIds = HashSet<Int>()
     private var effectPlayer: MediaPlayer? = null
     private var pendingEffectJob: Job? = null
@@ -215,6 +218,14 @@ class FormSoundManager(
             KioskErrorCode.LIMB_INCOMPLETE,
             KioskErrorCode.IDLE_TIMEOUT -> playUserError()
         }
+    }
+
+    override fun playVoiceOver(cue: VoiceCue?, preview: Boolean) {
+        voiceOver.play(cue, preview)
+    }
+
+    override fun stopVoiceOver() {
+        voiceOver.stop()
     }
 
     @Synchronized

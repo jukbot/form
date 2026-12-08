@@ -45,6 +45,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,7 +120,7 @@ fun FormPrimaryButton(
     val interactive = enabled && !loading
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressProgress by animateFloatAsState(
+    val pressProgressState = animateFloatAsState(
         targetValue = if (pressed && interactive) 1f else 0f,
         animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
         label = "primary_btn_press",
@@ -138,7 +139,7 @@ fun FormPrimaryButton(
                 )
             }
             .graphicsLayer {
-                translationY = (shadowOffset - 0.5.dp).coerceAtLeast(0.dp).toPx() * pressProgress
+                translationY = (shadowOffset - 0.5.dp).coerceAtLeast(0.dp).toPx() * pressProgressState.value
             }
     } else {
         modifier.padding(bottom = shadowOffset)
@@ -214,7 +215,7 @@ fun FormSecondaryButton(
     val reduceMotion = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (pressed && enabled) 0.97f else 1f,
         animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
         label = "secondary_btn_press",
@@ -237,8 +238,9 @@ fun FormSecondaryButton(
         interactionSource = interactionSource,
         modifier = borderMod
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val scale = pressScaleState.value
+                scaleX = scale
+                scaleY = scale
             }
             .height(minHeight),
         shape = shape,
@@ -343,25 +345,6 @@ fun FormCautionBanner(
     }
 }
 
-@Composable
-fun FormVoiceCaptionBar(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(FormColors.CreamSoft)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(FormIcons.VolumeUp, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(24.dp))
-        Text(text, fontSize = 16.sp, lineHeight = 22.sp, color = FormColors.InkSecondary)
-    }
-}
-
 /**
  * Accessible status pill that stays distinguishable even without color (border style + prefix symbol).
  */
@@ -425,7 +408,7 @@ fun FormSegmentedControl(
             val selected = idx == selectedIndex
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
-            val pressScale by animateFloatAsState(
+            val pressScaleState = animateFloatAsState(
                 targetValue = if (pressed) 0.96f else 1f,
                 animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
                 label = "segment_press_$idx",
@@ -442,8 +425,9 @@ fun FormSegmentedControl(
                     .weight(1f)
                     .height(52.dp)
                     .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
+                        val scale = pressScaleState.value
+                        scaleX = scale
+                        scaleY = scale
                     }
                     .clip(innerShape)
                     .background(bg)
@@ -522,7 +506,7 @@ fun FormNumericKeypad(
                         }
                         val keyInteraction = remember { MutableInteractionSource() }
                         val keyPressed by keyInteraction.collectIsPressedAsState()
-                        val keyPressProgress by animateFloatAsState(
+                        val keyPressProgressState = animateFloatAsState(
                             targetValue = if (keyPressed) 1f else 0f,
                             animationSpec = if (reduceMotion) snap() else tween(100, easing = FormMotion.EaseOutStrong),
                             label = "keypad_press_$key",
@@ -543,7 +527,7 @@ fun FormNumericKeypad(
                                     )
                                 }
                                 .graphicsLayer {
-                                    translationY = 2.dp.toPx() * keyPressProgress
+                                    translationY = 2.dp.toPx() * keyPressProgressState.value
                                 }
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(bg)
@@ -588,12 +572,12 @@ fun FormToggleSwitch(
 ) {
     val sound = LocalFormSound.current
     val reduceMotion = rememberReducedMotion()
-    val trackColor by animateColorAsState(
+    val trackColorState = animateColorAsState(
         targetValue = if (checked) FormColors.YellowPrimary else FormColors.SurfaceWhite,
         animationSpec = if (reduceMotion) snap() else tween(150),
         label = "switch_track_color",
     )
-    val thumbProgress by animateFloatAsState(
+    val thumbProgressState = animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
         animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong),
         label = "switch_thumb_pos",
@@ -611,7 +595,7 @@ fun FormToggleSwitch(
             modifier = Modifier
                 .size(width = 62.dp, height = 36.dp)
                 .clip(CircleShape)
-                .background(trackColor)
+                .drawBehind { drawRect(trackColorState.value) }
                 .border(2.dp, FormColors.CharcoalInk, CircleShape)
                 .padding(start = 4.dp),
             contentAlignment = Alignment.CenterStart,
@@ -619,7 +603,7 @@ fun FormToggleSwitch(
             Box(
                 modifier = Modifier
                     .graphicsLayer {
-                        translationX = thumbProgress * 28.dp.toPx()
+                        translationX = thumbProgressState.value * 28.dp.toPx()
                     }
                     .size(26.dp)
                     .clip(CircleShape)
@@ -694,17 +678,17 @@ fun FormSplitButton(
     val leadingPressed by leadingInteraction.collectIsPressedAsState()
     val trailingPressed by trailingInteraction.collectIsPressedAsState()
 
-    val leadingPressProgress by animateFloatAsState(
+    val leadingPressState = animateFloatAsState(
         targetValue = if (leadingPressed && leadingInteractive) 1f else 0f,
         animationSpec = FormMotion.pressSpec(reduceMotion, leadingPressed),
         label = "split_leading_press",
     )
-    val trailingPressProgress by animateFloatAsState(
+    val trailingPressState = animateFloatAsState(
         targetValue = if (trailingPressed && trailingInteractive) 1f else 0f,
         animationSpec = FormMotion.pressSpec(reduceMotion, trailingPressed),
         label = "split_trailing_press",
     )
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (menuExpanded) 180f else 0f,
         animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong),
         label = "split_chevron_rotation",
@@ -716,12 +700,12 @@ fun FormSplitButton(
     } else {
         tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong)
     }
-    val animatedLeadingShadowInner by animateDpAsState(
+    val leadingShadowInnerState = animateDpAsState(
         targetValue = if (leadingPressed && leadingInteractive) pressedInner else innerCornerRadius,
         animationSpec = cornerAnimSpec,
         label = "split_leading_shadow_corner",
     )
-    val animatedTrailingShadowInner by animateDpAsState(
+    val trailingShadowInnerState = animateDpAsState(
         targetValue = when {
             menuExpanded -> cornerRadius
             trailingPressed && trailingInteractive -> pressedInner
@@ -729,18 +713,6 @@ fun FormSplitButton(
         },
         animationSpec = cornerAnimSpec,
         label = "split_trailing_shadow_corner",
-    )
-    val leadingShadowShape = RoundedCornerShape(
-        topStart = cornerRadius,
-        bottomStart = cornerRadius,
-        topEnd = animatedLeadingShadowInner,
-        bottomEnd = animatedLeadingShadowInner,
-    )
-    val trailingShadowShape = RoundedCornerShape(
-        topStart = animatedTrailingShadowInner,
-        bottomStart = animatedTrailingShadowInner,
-        topEnd = cornerRadius,
-        bottomEnd = cornerRadius,
     )
 
     val leadingShape = RoundedCornerShape(
@@ -800,16 +772,33 @@ fun FormSplitButton(
     val zeroElevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp)
 
     fun Modifier.neoSplitModifier(
-        shape: Shape,
+        isLeading: Boolean,
+        shadowInnerState: State<Dp>,
         interactive: Boolean,
-        pressProgress: Float,
+        pressProgressState: State<Float>,
     ): Modifier = if (isPrimary) {
         this
             .padding(bottom = shadowOffset)
             .then(
                 if (interactive) {
                     Modifier.drawBehind {
-                        val outline = shape.createOutline(size, layoutDirection, this)
+                        val inner = shadowInnerState.value
+                        val shadowShape = if (isLeading) {
+                            RoundedCornerShape(
+                                topStart = cornerRadius,
+                                bottomStart = cornerRadius,
+                                topEnd = inner,
+                                bottomEnd = inner,
+                            )
+                        } else {
+                            RoundedCornerShape(
+                                topStart = inner,
+                                bottomStart = inner,
+                                topEnd = cornerRadius,
+                                bottomEnd = cornerRadius,
+                            )
+                        }
+                        val outline = shadowShape.createOutline(size, layoutDirection, this)
                         translate(top = shadowOffset.toPx()) {
                             drawOutline(outline = outline, color = FormColors.CharcoalInk)
                         }
@@ -820,12 +809,12 @@ fun FormSplitButton(
             )
             .graphicsLayer {
                 if (interactive) {
-                    translationY = (shadowOffset - 0.5.dp).coerceAtLeast(0.dp).toPx() * pressProgress
+                    translationY = (shadowOffset - 0.5.dp).coerceAtLeast(0.dp).toPx() * pressProgressState.value
                 }
             }
     } else {
         this.graphicsLayer {
-            val scale = 1f - 0.03f * pressProgress
+            val scale = 1f - 0.03f * pressProgressState.value
             scaleX = scale
             scaleY = scale
         }
@@ -856,7 +845,12 @@ fun FormSplitButton(
                 interactionSource = leadingInteraction,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .neoSplitModifier(leadingShadowShape, leadingInteractive, leadingPressProgress)
+                    .neoSplitModifier(
+                        isLeading = true,
+                        shadowInnerState = leadingShadowInnerState,
+                        interactive = leadingInteractive,
+                        pressProgressState = leadingPressState,
+                    )
                     .height(minHeight),
             ) {
                 if (loading) {
@@ -901,7 +895,12 @@ fun FormSplitButton(
                     interactionSource = trailingInteraction,
                     modifier = Modifier
                         .width(trailingWidth)
-                        .neoSplitModifier(trailingShadowShape, trailingInteractive, trailingPressProgress)
+                        .neoSplitModifier(
+                            isLeading = false,
+                            shadowInnerState = trailingShadowInnerState,
+                            interactive = trailingInteractive,
+                            pressProgressState = trailingPressState,
+                        )
                         .height(minHeight)
                         .semantics { contentDescription = trailingContentDescription },
                 ) {
@@ -910,7 +909,7 @@ fun FormSplitButton(
                         contentDescription = null,
                         modifier = Modifier
                             .size(iconSize.coerceAtMost(28.dp))
-                            .graphicsLayer { rotationZ = chevronRotation },
+                            .graphicsLayer { rotationZ = chevronRotationState.value },
                     )
                 }
 

@@ -12,11 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -25,11 +21,11 @@ import androidx.compose.ui.unit.sp
 import app.form.admin.AppSettings
 import app.form.audio.BodyTypeEffect
 import app.form.audio.LocalFormSound
+import app.form.audio.VoiceCue
 import app.form.theme.FormColors
 import app.form.theme.SpaceGrotesk
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import kotlinx.coroutines.launch
 
 @Composable
@@ -49,7 +45,6 @@ fun AdminAudioTab(
         }
     }
     val sliderPct = (sliderState.value * 100f).roundToInt().coerceIn(0, 100)
-    var previewCaption by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
@@ -86,6 +81,13 @@ fun AdminAudioTab(
                 subtitle = if (isEn) "Playful reaction sound based on BIA body type" else "เสียงเอฟเฟกต์ตามประเภทรูปร่างหลังวัด BIA สำเร็จ",
                 checked = settings.effectSoundEnabled,
                 onCheckedChange = { onUpdateSettings(settings.copy(effectSoundEnabled = it)) },
+            )
+            HorizontalDivider(color = FormColors.DividerWarm)
+            AdminSwitchRow(
+                title = if (isEn) "Voice-over Narration" else "เสียงพากย์ (Voice-over)",
+                subtitle = if (isEn) "Spoken guidance on each step (Thai voice only for now)" else "เสียงพากย์แนะนำแต่ละขั้นตอน (ปัจจุบันมีเฉพาะภาษาไทย)",
+                checked = settings.voiceOverEnabled,
+                onCheckedChange = { onUpdateSettings(settings.copy(voiceOverEnabled = it)) },
             )
             HorizontalDivider(color = FormColors.DividerWarm)
 
@@ -125,38 +127,35 @@ fun AdminAudioTab(
                 )
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormSecondaryButton(
-                    text = if (isEn) "Test BGM" else "ทดสอบเพลงรอ",
-                    modifier = Modifier.weight(1f),
-                    minHeight = 52.dp,
-                    onClick = {
-                        previewCaption = if (isEn) "Playing waiting music preview..." else "กำลังทดสอบเพลงบรรเลงขณะรอวัด..."
-                        scope.launch { onTestAudioPulse(isEn) }
-                    },
-                )
-                FormSecondaryButton(
-                    text = if (isEn) "Test Alert" else "ทดสอบ Alert",
-                    modifier = Modifier.weight(1f),
-                    minHeight = 52.dp,
-                    onClick = {
-                        previewCaption = if (isEn) "Played scan completed alert." else "เล่นเสียงแจ้งเตือนวัดสำเร็จแล้ว"
-                        sound.playScanCompleted()
-                    },
-                )
-                FormSecondaryButton(
-                    text = if (isEn) "Test Effect" else "ทดสอบ Effect",
-                    modifier = Modifier.weight(1f),
-                    minHeight = 52.dp,
-                    onClick = {
-                        previewCaption = if (isEn) "Played body-type effect sound." else "เล่นเสียงเอฟเฟกต์ผลลัพธ์แล้ว"
-                        sound.playBodyTypeEffect(BodyTypeEffect.AWW)
-                    },
-                )
-            }
-
-            previewCaption?.let { msg ->
-                FormVoiceCaptionBar(text = msg)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FormSecondaryButton(
+                        text = if (isEn) "Test BGM" else "ทดสอบเพลงรอ",
+                        modifier = Modifier.weight(1f),
+                        minHeight = 52.dp,
+                        onClick = { scope.launch { onTestAudioPulse(isEn) } },
+                    )
+                    FormSecondaryButton(
+                        text = if (isEn) "Test Alert" else "ทดสอบ Alert",
+                        modifier = Modifier.weight(1f),
+                        minHeight = 52.dp,
+                        onClick = { sound.playScanCompleted() },
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FormSecondaryButton(
+                        text = if (isEn) "Test Effect" else "ทดสอบ Effect",
+                        modifier = Modifier.weight(1f),
+                        minHeight = 52.dp,
+                        onClick = { sound.playBodyTypeEffect(BodyTypeEffect.AWW) },
+                    )
+                    FormSecondaryButton(
+                        text = if (isEn) "Test Voice" else "ทดสอบเสียงพากย์",
+                        modifier = Modifier.weight(1f),
+                        minHeight = 52.dp,
+                        onClick = { sound.playVoiceOver(VoiceCue.WELCOME_STANDBY, preview = true) },
+                    )
+                }
             }
         }
     }

@@ -2,6 +2,7 @@ package app.form.data
 
 import androidx.room.Dao
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
 
@@ -9,6 +10,9 @@ import androidx.room.Upsert
 interface UserDao {
     @Query("SELECT * FROM users WHERE phone_normalized = :phone LIMIT 1")
     suspend fun findByPhone(phone: String): UserEntity?
+
+    @Query("SELECT user_uuid FROM users WHERE phone_normalized >= :prefix AND phone_normalized < :upperBound")
+    suspend fun findUuidsByPhonePrefix(prefix: String, upperBound: String): List<String>
 
     @Query("SELECT * FROM users WHERE user_uuid = :userUuid LIMIT 1")
     suspend fun findByUuid(userUuid: String): UserEntity?
@@ -39,8 +43,14 @@ interface ScanDao {
     @Upsert
     suspend fun upsert(scan: ScanEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnoreAll(scans: List<ScanEntity>): List<Long>
+
     @Query("SELECT * FROM scans WHERE user_uuid = :userUuid ORDER BY measured_at_utc DESC LIMIT :limit")
     suspend fun listForUser(userUuid: String, limit: Int): List<ScanEntity>
+
+    @Query("SELECT * FROM scans WHERE user_uuid IN (:userUuids) ORDER BY measured_at_utc DESC LIMIT :limit")
+    suspend fun listForUsers(userUuids: List<String>, limit: Int): List<ScanEntity>
 
     @Query("SELECT scan_uuid FROM scans WHERE user_uuid = :userUuid")
     suspend fun listUuidsForUser(userUuid: String): List<String>

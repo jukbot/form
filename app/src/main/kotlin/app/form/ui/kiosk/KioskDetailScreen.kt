@@ -59,7 +59,6 @@ import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSegmentedControl
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.rememberReducedMotion
 import java.util.Calendar
@@ -350,8 +349,6 @@ fun KioskDetailScreen(
                 )
             }
         }
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, if (historyNav != null) "history" else "detail"))
     }
 }
 

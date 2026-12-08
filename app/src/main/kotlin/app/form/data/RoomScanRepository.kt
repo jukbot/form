@@ -254,17 +254,40 @@ class RoomScanRepository(
             val entities = if (cleaned.isEmpty()) {
                 scanDao.listRecent(limit)
             } else {
-                scanDao.searchByPhoneOrUuid("%$cleaned%", limit)
+                lookupScansByPhoneOrFallback(query = query, cleaned = cleaned, limit = limit)
             }
             val scans = entities.map { it.toDomain() }
             val userUuids = scans.map { it.userUuid }.distinct()
             val users = if (userUuids.isEmpty()) {
                 emptyList()
             } else {
-                userDao.findByUuids(userUuids).map { it.toDomain(nowMs) }
+                userUuids.chunked(500).flatMap { chunk ->
+                    userDao.findByUuids(chunk)
+                }.map { it.toDomain(nowMs) }
             }
             scans to users
         }
+
+    private suspend fun lookupScansByPhoneOrFallback(
+        query: String,
+        cleaned: String,
+        limit: Int,
+    ): List<ScanEntity> {
+        val exactPhone = PhoneNormalizer.normalize(query)
+        if (exactPhone != null) {
+            userDao.findByPhone(exactPhone)?.let { user ->
+                return scanDao.listForUser(user.userUuid, limit)
+            }
+        }
+        if (cleaned.length in 3..9 && cleaned.startsWith('0') && cleaned.all { it.isDigit() }) {
+            val upperBound = cleaned.dropLast(1) + (cleaned.last() + 1)
+            val matchedUuids = userDao.findUuidsByPhonePrefix(cleaned, upperBound)
+            if (matchedUuids.isNotEmpty() && matchedUuids.size <= 500) {
+                return scanDao.listForUsers(matchedUuids, limit)
+            }
+        }
+        return scanDao.searchByPhoneOrUuid("%$cleaned%", limit)
+    }
 
     override suspend fun exportBackup(nowEpochMs: Long): BackupPayload = withContext(Dispatchers.IO) {
         db.withTransaction {
@@ -344,20 +367,26 @@ class RoomScanRepository(
                 }
             }
 
+            val userExistenceCache = mutableMapOf<String, Boolean>()
+            val scansToInsert = ArrayList<ScanEntity>(payload.scans.size)
             for (scan in payload.scans) {
                 if (scan.userUuid in skippedUuids) continue
-                val targetUserUuid = uuidMap[scan.userUuid]
-                    ?: userDao.findByUuid(scan.userUuid)?.userUuid
-                    ?: continue
-                if (scanDao.findByUuid(scan.scanUuid) == null) {
-                    scanDao.upsert(
-                        ScanEntity.fromDomain(
-                            scan = scan.copy(userUuid = targetUserUuid),
-                            pdfLocalPath = null,
-                        ),
-                    )
-                    scansImported++
-                }
+                val targetUserUuid = uuidMap[scan.userUuid] ?: run {
+                    val exists = userExistenceCache.getOrPut(scan.userUuid) {
+                        userDao.findByUuid(scan.userUuid) != null
+                    }
+                    if (exists) scan.userUuid else null
+                } ?: continue
+                scansToInsert.add(
+                    ScanEntity.fromDomain(
+                        scan = scan.copy(userUuid = targetUserUuid),
+                        pdfLocalPath = null,
+                    ),
+                )
+            }
+            for (chunk in scansToInsert.chunked(500)) {
+                val rowIds = scanDao.insertIgnoreAll(chunk)
+                scansImported += rowIds.count { it != -1L }
             }
 
             auditLogDao.insert(

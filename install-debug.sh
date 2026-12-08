@@ -28,7 +28,7 @@ fi
 
 if [[ "$BUILD_FIRST" -eq 1 ]]; then
   echo "🔨 กำลัง build app-debug.apk..."
-  export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home}"
+  export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@25/libexec/openjdk.jdk/Contents/Home}"
   export ANDROID_HOME="${ANDROID_HOME:-/opt/homebrew/share/android-commandlinetools}"
   (cd "$SCRIPT_DIR" && ./gradlew :app:assembleDebug --console=plain)
 fi

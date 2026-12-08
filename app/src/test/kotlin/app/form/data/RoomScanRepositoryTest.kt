@@ -455,4 +455,31 @@ class RoomScanRepositoryTest {
             tmpCache.deleteRecursively()
         }
     }
+
+    @Test
+    fun `listRecentScansWithUsers supports exact phone, phone prefix, suffix digits, and scan uuid`() = runBlocking {
+        val u1 = sampleUser(uuid = "u-1", phone = "0812345678")
+        val u2 = sampleUser(uuid = "u-2", phone = "0899991111")
+        repo.upsertUser(u1, 1_000L)
+        repo.upsertUser(u2, 1_000L)
+        repo.saveScan(sampleScan("scn-alpha-111", u1.userUuid, 2_000L, 70.0))
+        repo.saveScan(sampleScan("scn-beta-222", u2.userUuid, 3_000L, 62.0))
+
+        // Exact phone (formatted with hyphens -> fast-path via UNIQUE phone_normalized)
+        val (exactScans, exactUsers) = repo.listRecentScansWithUsers(limit = 50, query = "081-234-5678")
+        assertEquals(listOf("scn-alpha-111"), exactScans.map { it.scanUuid })
+        assertEquals(listOf("u-1"), exactUsers.map { it.userUuid })
+
+        // Phone prefix (3..9 digits starting with 0 -> fast-path B-tree range scan)
+        val (prefixScans, _) = repo.listRecentScansWithUsers(limit = 50, query = "0899")
+        assertEquals(listOf("scn-beta-222"), prefixScans.map { it.scanUuid })
+
+        // Last 4 digits suffix (falls back cleanly to LIKE scan)
+        val (suffixScans, _) = repo.listRecentScansWithUsers(limit = 50, query = "5678")
+        assertEquals(listOf("scn-alpha-111"), suffixScans.map { it.scanUuid })
+
+        // Scan UUID fragment (falls back cleanly to LIKE scan)
+        val (uuidScans, _) = repo.listRecentScansWithUsers(limit = 50, query = "beta-222")
+        assertEquals(listOf("scn-beta-222"), uuidScans.map { it.scanUuid })
+    }
 }

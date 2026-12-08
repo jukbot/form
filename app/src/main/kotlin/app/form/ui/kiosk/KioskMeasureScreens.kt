@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -57,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +76,6 @@ import app.form.ui.kit.FormIcons
 import app.form.ui.kit.FormMotion
 import app.form.ui.kit.FormStatusPill
 import app.form.ui.kit.FormSurfaceCard
-import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.FormWavyProgressBar
 import app.form.ui.kit.MetricStatus
@@ -371,8 +372,6 @@ fun KioskWeighingScreen(
             },
             icon = FormIcons.Accessibility,
         )
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "weigh"))
     }
 }
 
@@ -418,10 +417,11 @@ fun KioskBiaScanScreen(
         }
     }
 
-    // Single lightweight transition for grip-wait pulsing/ripples or active scan sweep
+    // Single lightweight transition for grip-wait pulsing/ripples or active scan sweep.
+    // Keep as State<Float> (never read .value in this scope) so KioskBiaScanningScreen does NOT recompose at 60fps.
     val infiniteTransition = rememberInfiniteTransition(label = "bia_scan_motion")
-    val gripPulsePhase = if (reduceMotion || !isWaitingForGrip) {
-        0f
+    val gripPulseState = if (reduceMotion || !isWaitingForGrip) {
+        null
     } else {
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -431,10 +431,10 @@ fun KioskBiaScanScreen(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "grip_pulse",
-        ).value
+        )
     }
-    val gripRipplePhase = if (reduceMotion || !isWaitingForGrip) {
-        0f
+    val gripRippleState = if (reduceMotion || !isWaitingForGrip) {
+        null
     } else {
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -444,10 +444,10 @@ fun KioskBiaScanScreen(
                 repeatMode = RepeatMode.Restart,
             ),
             label = "grip_ripple",
-        ).value
+        )
     }
-    val sweepPhase = if (reduceMotion || isWaitingForGrip) {
-        0.5f
+    val sweepPhaseState = if (reduceMotion || isWaitingForGrip) {
+        null
     } else {
         infiniteTransition.animateFloat(
             initialValue = 0f,
@@ -457,8 +457,11 @@ fun KioskBiaScanScreen(
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "scan_sweep",
-        ).value
+        )
     }
+    val gripPulseProvider: () -> Float = { gripPulseState?.value ?: 0f }
+    val gripRippleProvider: () -> Float = { gripRippleState?.value ?: 0f }
+    val sweepPhaseProvider: () -> Float = { sweepPhaseState?.value ?: 0.5f }
 
     val progressFraction = when (biaPhase) {
         BiaScanPhase.WAITING_FOR_GRIP -> 0f
@@ -472,22 +475,24 @@ fun KioskBiaScanScreen(
         label = "bia_progress_bar",
     )
 
-    val segments = if (isEn) {
-        listOf(
-            "Right arm" to FormIcons.Hand,
-            "Left arm" to FormIcons.Hand,
-            "Trunk" to FormIcons.Accessibility,
-            "Right leg" to FormIcons.Footprint,
-            "Left leg" to FormIcons.Footprint,
-        )
-    } else {
-        listOf(
-            "แขนขวา" to FormIcons.Hand,
-            "แขนซ้าย" to FormIcons.Hand,
-            "ลำตัว" to FormIcons.Accessibility,
-            "ขาขวา" to FormIcons.Footprint,
-            "ขาซ้าย" to FormIcons.Footprint,
-        )
+    val segments = remember(isEn) {
+        if (isEn) {
+            listOf(
+                "Right arm" to FormIcons.Hand,
+                "Left arm" to FormIcons.Hand,
+                "Trunk" to FormIcons.Accessibility,
+                "Right leg" to FormIcons.Footprint,
+                "Left leg" to FormIcons.Footprint,
+            )
+        } else {
+            listOf(
+                "แขนขวา" to FormIcons.Hand,
+                "แขนซ้าย" to FormIcons.Hand,
+                "ลำตัว" to FormIcons.Accessibility,
+                "ขาขวา" to FormIcons.Footprint,
+                "ขาซ้าย" to FormIcons.Footprint,
+            )
+        }
     }
     val activeSegmentIdx = when (biaPhase) {
         BiaScanPhase.WAITING_FOR_GRIP -> -1
@@ -595,9 +600,9 @@ fun KioskBiaScanScreen(
                     BiaRearPostureCanvas(
                         isWaitingForGrip = isWaitingForGrip,
                         activeSegmentIdx = activeSegmentIdx,
-                        gripPulsePhase = gripPulsePhase,
-                        gripRipplePhase = gripRipplePhase,
-                        sweepPhase = sweepPhase,
+                        gripPulseProvider = gripPulseProvider,
+                        gripRippleProvider = gripRippleProvider,
+                        sweepPhaseProvider = sweepPhaseProvider,
                         reduceMotion = reduceMotion,
                     )
                 }
@@ -606,7 +611,7 @@ fun KioskBiaScanScreen(
                     isWaitingForGrip = isWaitingForGrip,
                     segments = segments,
                     activeSegmentIdx = activeSegmentIdx,
-                    gripPulsePhase = gripPulsePhase,
+                    gripPulseProvider = gripPulseProvider,
                     isEn = isEn,
                     modifier = Modifier.weight(1.14f),
                 )
@@ -618,7 +623,7 @@ fun KioskBiaScanScreen(
                 isWaitingForGrip = isWaitingForGrip,
                 biaPhase = biaPhase,
                 measureElapsedSec = measureElapsedSec,
-                gripPulsePhase = gripPulsePhase,
+                gripPulseProvider = gripPulseProvider,
                 reduceMotion = reduceMotion,
                 isEn = isEn,
             )
@@ -630,17 +635,15 @@ fun KioskBiaScanScreen(
                 reduceMotion = reduceMotion,
             )
         }
-
-        FormVoiceCaptionBar(text = KioskCopy.voiceCaption(isEn, "scan"))
     }
 }
 
 @Composable
 private fun BiaChecklistColumn(
     isWaitingForGrip: Boolean,
-    segments: List<Pair<String, androidx.compose.ui.graphics.vector.ImageVector>>,
+    segments: List<Pair<String, ImageVector>>,
     activeSegmentIdx: Int,
-    gripPulsePhase: Float,
+    gripPulseProvider: () -> Float,
     isEn: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -649,27 +652,29 @@ private fun BiaChecklistColumn(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (isWaitingForGrip) {
-            val contacts = if (isEn) {
-                listOf(
-                    Triple("Left hand", FormIcons.Hand, ContactRowState.GRIP_WAIT),
-                    Triple("Right hand", FormIcons.Hand, ContactRowState.GRIP_WAIT),
-                    Triple("Left foot", FormIcons.Footprint, ContactRowState.CONNECTED),
-                    Triple("Right foot", FormIcons.Footprint, ContactRowState.CONNECTED),
-                )
-            } else {
-                listOf(
-                    Triple("มือซ้าย", FormIcons.Hand, ContactRowState.GRIP_WAIT),
-                    Triple("มือขวา", FormIcons.Hand, ContactRowState.GRIP_WAIT),
-                    Triple("เท้าซ้าย", FormIcons.Footprint, ContactRowState.CONNECTED),
-                    Triple("เท้าขวา", FormIcons.Footprint, ContactRowState.CONNECTED),
-                )
+            val contacts = remember(isEn) {
+                if (isEn) {
+                    listOf(
+                        Triple("Left hand", FormIcons.Hand, ContactRowState.GRIP_WAIT),
+                        Triple("Right hand", FormIcons.Hand, ContactRowState.GRIP_WAIT),
+                        Triple("Left foot", FormIcons.Footprint, ContactRowState.CONNECTED),
+                        Triple("Right foot", FormIcons.Footprint, ContactRowState.CONNECTED),
+                    )
+                } else {
+                    listOf(
+                        Triple("มือซ้าย", FormIcons.Hand, ContactRowState.GRIP_WAIT),
+                        Triple("มือขวา", FormIcons.Hand, ContactRowState.GRIP_WAIT),
+                        Triple("เท้าซ้าย", FormIcons.Footprint, ContactRowState.CONNECTED),
+                        Triple("เท้าขวา", FormIcons.Footprint, ContactRowState.CONNECTED),
+                    )
+                }
             }
             contacts.forEach { (label, icon, rowState) ->
                 BiaContactChecklistItem(
                     label = label,
                     leadingIcon = icon,
                     state = rowState,
-                    pulsePhase = gripPulsePhase,
+                    pulseProvider = if (rowState == ContactRowState.GRIP_WAIT) gripPulseProvider else { { 0f } },
                     isEn = isEn,
                 )
             }
@@ -684,7 +689,7 @@ private fun BiaChecklistColumn(
                     label = label,
                     leadingIcon = icon,
                     state = rowState,
-                    pulsePhase = 0f,
+                    pulseProvider = { 0f },
                     isEn = isEn,
                     compact = true,
                 )
@@ -710,7 +715,7 @@ private fun BiaCueSlotBanner(
     isWaitingForGrip: Boolean,
     biaPhase: BiaScanPhase,
     measureElapsedSec: Int,
-    gripPulsePhase: Float,
+    gripPulseProvider: () -> Float,
     reduceMotion: Boolean,
     isEn: Boolean,
 ) {
@@ -721,18 +726,19 @@ private fun BiaCueSlotBanner(
         contentAlignment = Alignment.Center,
     ) {
         if (isWaitingForGrip) {
-            val cueBg = if (reduceMotion) {
-                FormColors.YellowPrimary
-            } else {
-                lerp(FormColors.YellowPrimary, FormColors.SurfaceWhite, gripPulsePhase * 0.85f)
-            }
-            val iconScale = if (reduceMotion) 1f else 1f + (gripPulsePhase * 0.16f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 90.dp)
                     .clip(RoundedCornerShape(20.dp))
-                    .background(cueBg)
+                    .drawBehind {
+                        val cueBg = if (reduceMotion) {
+                            FormColors.YellowPrimary
+                        } else {
+                            lerp(FormColors.YellowPrimary, FormColors.SurfaceWhite, gripPulseProvider() * 0.85f)
+                        }
+                        drawRect(cueBg)
+                    }
                     .border(3.dp, FormColors.CharcoalInk, RoundedCornerShape(20.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -745,6 +751,7 @@ private fun BiaCueSlotBanner(
                     modifier = Modifier
                         .size(38.dp)
                         .graphicsLayer {
+                            val iconScale = if (reduceMotion) 1f else 1f + (gripPulseProvider() * 0.16f)
                             scaleX = iconScale
                             scaleY = iconScale
                         },
@@ -946,16 +953,10 @@ private fun BiaContactChecklistItem(
     label: String,
     leadingIcon: ImageVector,
     state: ContactRowState,
-    pulsePhase: Float,
+    pulseProvider: () -> Float,
     isEn: Boolean,
     compact: Boolean = false,
 ) {
-    val bg = when (state) {
-        ContactRowState.GRIP_WAIT -> lerp(FormColors.YellowSoft, FormColors.YellowPrimary, pulsePhase)
-        ContactRowState.CONNECTED -> FormColors.SurfaceWhite
-        ContactRowState.MEASURING_NOW -> FormColors.YellowHighlight
-        ContactRowState.PENDING -> FormColors.SurfaceMuted.copy(alpha = 0.55f)
-    }
     val borderColor = when (state) {
         ContactRowState.GRIP_WAIT -> FormColors.CharcoalInk
         ContactRowState.CONNECTED -> FormColors.SuccessGreen
@@ -968,7 +969,15 @@ private fun BiaContactChecklistItem(
             .fillMaxWidth()
             .height(if (compact) 50.dp else 58.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(bg)
+            .drawBehind {
+                val bg = when (state) {
+                    ContactRowState.GRIP_WAIT -> lerp(FormColors.YellowSoft, FormColors.YellowPrimary, pulseProvider())
+                    ContactRowState.CONNECTED -> FormColors.SurfaceWhite
+                    ContactRowState.MEASURING_NOW -> FormColors.YellowHighlight
+                    ContactRowState.PENDING -> FormColors.SurfaceMuted.copy(alpha = 0.55f)
+                }
+                drawRect(bg)
+            }
             .border(2.dp, borderColor, RoundedCornerShape(16.dp))
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1122,12 +1131,27 @@ private fun WeighingPostureIllustration(hasWeight: Boolean) {
 private fun BiaRearPostureCanvas(
     isWaitingForGrip: Boolean,
     activeSegmentIdx: Int,
-    gripPulsePhase: Float,
-    gripRipplePhase: Float,
-    sweepPhase: Float,
+    gripPulseProvider: () -> Float,
+    gripRippleProvider: () -> Float,
+    sweepPhaseProvider: () -> Float,
     reduceMotion: Boolean,
 ) {
+    val density = LocalDensity.current
+    val stroke25 = remember(density) { Stroke(width = with(density) { 2.5.dp.toPx() }) }
+    val stroke30 = remember(density) { Stroke(width = with(density) { 3.dp.toPx() }) }
+    val stroke30Round = remember(density) { Stroke(width = with(density) { 3.dp.toPx() }, join = StrokeJoin.Round) }
+    val stroke35 = remember(density) { Stroke(width = with(density) { 3.5.dp.toPx() }) }
+    val checkStroke = remember(density) {
+        Stroke(width = with(density) { 2.6.dp.toPx() }, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f) }
+    val bodyPath = remember { Path() }
+    val checkPath = remember { Path() }
+
     Canvas(modifier = Modifier.fillMaxSize()) {
+        val gripPulsePhase = gripPulseProvider()
+        val gripRipplePhase = gripRippleProvider()
+        val sweepPhase = sweepPhaseProvider()
         val cx = size.width * 0.5f
         val h = size.height
         val w = size.width
@@ -1137,18 +1161,19 @@ private fun BiaRearPostureCanvas(
         val plateW = w * 0.68f
         val plateTop = h * 0.87f
         val plateH = h * 0.08f
+        val plateRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx())
         drawRoundRect(
             color = FormColors.SurfaceMuted,
             topLeft = Offset(cx - plateW / 2f, plateTop),
             size = Size(plateW, plateH),
-            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+            cornerRadius = plateRadius,
         )
         drawRoundRect(
             color = ink,
             topLeft = Offset(cx - plateW / 2f, plateTop),
             size = Size(plateW, plateH),
-            cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-            style = Stroke(width = 2.5.dp.toPx()),
+            cornerRadius = plateRadius,
+            style = stroke25,
         )
 
         // Segment highlight fills matching SEGS order: 0=RA, 1=LA, 2=Trunk, 3=RL, 4=LL
@@ -1160,19 +1185,18 @@ private fun BiaRearPostureCanvas(
         }
 
         // Torso trapezoid (back view)
-        val bodyPath = Path().apply {
-            moveTo(cx - w * 0.16f, h * 0.25f)
-            lineTo(cx + w * 0.16f, h * 0.25f)
-            lineTo(cx + w * 0.18f, h * 0.56f)
-            lineTo(cx - w * 0.18f, h * 0.56f)
-            close()
-        }
+        bodyPath.reset()
+        bodyPath.moveTo(cx - w * 0.16f, h * 0.25f)
+        bodyPath.lineTo(cx + w * 0.16f, h * 0.25f)
+        bodyPath.lineTo(cx + w * 0.18f, h * 0.56f)
+        bodyPath.lineTo(cx - w * 0.18f, h * 0.56f)
+        bodyPath.close()
         drawPath(path = bodyPath, color = segColor(2))
-        drawPath(path = bodyPath, color = ink, style = Stroke(width = 3.dp.toPx(), join = StrokeJoin.Round))
+        drawPath(path = bodyPath, color = ink, style = stroke30Round)
 
         // Head (#FFE98A fill + charcoal outline like mock/index.html)
         drawCircle(color = FormColors.YellowSoft, radius = h * 0.072f, center = Offset(cx, h * 0.13f))
-        drawCircle(color = ink, radius = h * 0.072f, center = Offset(cx, h * 0.13f), style = Stroke(width = 3.dp.toPx()))
+        drawCircle(color = ink, radius = h * 0.072f, center = Offset(cx, h * 0.13f), style = stroke30)
 
         // Outward arms holding vertical handle grips
         val leftShoulder = Offset(cx - w * 0.16f, h * 0.27f)
@@ -1198,20 +1222,21 @@ private fun BiaRearPostureCanvas(
         }
         val handleW = w * 0.11f
         val handleH = h * 0.16f
-        listOf(leftHand, rightHand).forEach { pt ->
+        for (i in 0..1) {
+            val pt = if (i == 0) leftHand else rightHand
             val topLeft = Offset(pt.x - handleW / 2f, pt.y - handleH * 0.25f)
             drawRoundRect(
                 color = handleFill,
                 topLeft = topLeft,
                 size = Size(handleW, handleH),
-                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
+                cornerRadius = plateRadius,
             )
             drawRoundRect(
                 color = ink,
                 topLeft = topLeft,
                 size = Size(handleW, handleH),
-                cornerRadius = CornerRadius(8.dp.toPx(), 8.dp.toPx()),
-                style = Stroke(width = 2.5.dp.toPx()),
+                cornerRadius = plateRadius,
+                style = stroke25,
             )
         }
 
@@ -1231,45 +1256,45 @@ private fun BiaRearPostureCanvas(
 
         // Dashed bio-impedance circuit lines once all 4 limbs are connected
         if (!isWaitingForGrip) {
-            val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
-            drawLine(ink.copy(alpha = 0.65f), leftHand, rightHand, strokeWidth = 1.8.dp.toPx(), pathEffect = dash)
-            drawLine(ink.copy(alpha = 0.65f), leftFoot, rightFoot, strokeWidth = 1.8.dp.toPx(), pathEffect = dash)
+            drawLine(ink.copy(alpha = 0.65f), leftHand, rightHand, strokeWidth = 1.8.dp.toPx(), pathEffect = dashEffect)
+            drawLine(ink.copy(alpha = 0.65f), leftFoot, rightFoot, strokeWidth = 1.8.dp.toPx(), pathEffect = dashEffect)
         }
 
         // Helper to draw a crisp checkmark inside solid `.dot.ok` contact badges
         fun drawCheckDot(center: Offset, radiusPx: Float) {
             drawCircle(color = ink, radius = radiusPx, center = center)
             val r = radiusPx * 0.42f
-            val checkPath = Path().apply {
-                moveTo(center.x - r, center.y)
-                lineTo(center.x - r * 0.2f, center.y + r * 0.8f)
-                lineTo(center.x + r * 1.1f, center.y - r * 0.7f)
-            }
+            checkPath.reset()
+            checkPath.moveTo(center.x - r, center.y)
+            checkPath.lineTo(center.x - r * 0.2f, center.y + r * 0.8f)
+            checkPath.lineTo(center.x + r * 1.1f, center.y - r * 0.7f)
             drawPath(
                 path = checkPath,
                 color = FormColors.YellowPrimary,
-                style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                style = checkStroke,
             )
         }
 
         // Hand contact badges: pulsing yellow + dual expanding ripple rings during WAITING_FOR_GRIP, solid check once measuring
         val handDotRadius = 13.dp.toPx()
-        listOf(leftHand, rightHand).forEach { hand ->
+        for (i in 0..1) {
+            val hand = if (i == 0) leftHand else rightHand
             if (isWaitingForGrip) {
                 if (!reduceMotion) {
-                    listOf(gripRipplePhase, (gripRipplePhase + 0.5f) % 1f).forEach { phase ->
+                    for (ri in 0..1) {
+                        val phase = if (ri == 0) gripRipplePhase else (gripRipplePhase + 0.5f) % 1f
                         val r = handDotRadius * (1f + phase * 1.25f)
                         val alpha = (1f - phase).coerceIn(0f, 1f)
                         drawCircle(
                             color = FormColors.YellowPrimary.copy(alpha = alpha),
                             radius = r,
                             center = hand,
-                            style = Stroke(width = 3.5.dp.toPx()),
+                            style = stroke35,
                         )
                     }
                 }
                 drawCircle(color = FormColors.YellowPrimary, radius = handDotRadius, center = hand)
-                drawCircle(color = ink, radius = handDotRadius, center = hand, style = Stroke(width = 2.5.dp.toPx()))
+                drawCircle(color = ink, radius = handDotRadius, center = hand, style = stroke25)
                 // Inner pulsing attention dot inside yellow hand circle
                 val innerR = 4.dp.toPx() * (1f + gripPulsePhase * 0.25f)
                 drawCircle(color = ink, radius = innerR, center = hand)

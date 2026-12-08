@@ -62,6 +62,7 @@ data class AppSettings(
     val alertSoundEnabled: Boolean = true,
     val feedbackSoundEnabled: Boolean = true,
     val effectSoundEnabled: Boolean = true,
+    val voiceOverEnabled: Boolean = true,
     val audioVolumePct: Int = 70,
     val dimTimeoutSec: Int = 60,
     val dimBrightnessPct: Int = 50,
@@ -198,6 +199,7 @@ class AppSettingsStore(context: Context) {
             alertSoundEnabled = prefs.getBoolean(KEY_ALERT_SOUND_ENABLED, true),
             feedbackSoundEnabled = prefs.getBoolean(KEY_FEEDBACK_SOUND_ENABLED, true),
             effectSoundEnabled = prefs.getBoolean(KEY_EFFECT_SOUND_ENABLED, true),
+            voiceOverEnabled = prefs.getBoolean(KEY_VOICE_OVER_ENABLED, true),
             audioVolumePct = prefs.getInt(KEY_AUDIO_VOL, 70).coerceIn(0, 100),
             dimTimeoutSec = prefs.getInt(KEY_DIM_SEC, 60),
             dimBrightnessPct = prefs.getInt(KEY_DIM_PCT, 50),
@@ -245,6 +247,7 @@ class AppSettingsStore(context: Context) {
             .putBoolean(KEY_ALERT_SOUND_ENABLED, settings.alertSoundEnabled)
             .putBoolean(KEY_FEEDBACK_SOUND_ENABLED, settings.feedbackSoundEnabled)
             .putBoolean(KEY_EFFECT_SOUND_ENABLED, settings.effectSoundEnabled)
+            .putBoolean(KEY_VOICE_OVER_ENABLED, settings.voiceOverEnabled)
             .putInt(KEY_AUDIO_VOL, settings.audioVolumePct.coerceIn(0, 100))
             .putInt(KEY_DIM_SEC, settings.dimTimeoutSec)
             .putInt(KEY_DIM_PCT, settings.dimBrightnessPct)
@@ -290,6 +293,7 @@ class AppSettingsStore(context: Context) {
         private const val KEY_ALERT_SOUND_ENABLED = "alert_sound_enabled"
         private const val KEY_FEEDBACK_SOUND_ENABLED = "feedback_sound_enabled"
         private const val KEY_EFFECT_SOUND_ENABLED = "effect_sound_enabled"
+        private const val KEY_VOICE_OVER_ENABLED = "voice_over_enabled"
         private const val KEY_AUDIO_VOL = "audio_volume_pct"
         private const val KEY_DIM_SEC = "dim_timeout_sec"
         private const val KEY_DIM_PCT = "dim_brightness_pct"
