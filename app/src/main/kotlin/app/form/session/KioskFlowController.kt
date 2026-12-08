@@ -1,5 +1,6 @@
 package app.form.session
 
+import androidx.compose.runtime.Stable
 import app.form.admin.AppSettings
 import app.form.admin.PortOwnerApp
 import app.form.model.CanonicalScan
@@ -7,7 +8,6 @@ import app.form.model.Gender
 import app.form.model.GuidanceEngine
 import app.form.model.KioskErrorCode
 import app.form.model.PhoneNormalizer
-import app.form.model.ScanHistoryRules
 import app.form.model.ScanMode
 import app.form.model.ScanRepository
 import app.form.report.PreviewPageResult
@@ -20,14 +20,11 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.util.TimeZone
 
 enum class StandbyRoute {
     HOME,
@@ -65,7 +62,6 @@ data class KioskFlowState(
     val showCancelDialog: Boolean = false,
     val pendingOverwriteRecent: Boolean = false,
     val guestUpgradePhone: String? = null,
-    val guestSavedConfirmed: Boolean = false,
     val isCommittingScan: Boolean = false,
     val isLookingUpGuestPhone: Boolean = false,
     val printStatusLabel: String = "",
@@ -75,13 +71,32 @@ data class KioskFlowState(
 )
 
 /**
- * Unified deep kiosk workflow module owning the full user journey from standby & history
- * lookup/PDPA deletion through scan capture, PDPA gating, guest phone upgrade, print dispatch,
- * and completion reset.
- *
- * Keeps [KioskRootScreen] as a pure declarative renderer and exposes one testable interface
- * for both UI and unit tests (local-substitutable seam).
+ * Single atomic snapshot of a kiosk visit combining [ScanSessionState] and [KioskFlowState]
+ * with single-source-of-truth derived helpers so callers never duplicate guest/save checks.
  */
+data class KioskUiState(
+    val session: ScanSessionState = ScanSessionState(),
+    val flow: KioskFlowState = KioskFlowState(),
+) {
+    val isStandbyHome: Boolean
+        get() = session.stage == SessionStage.STANDBY && flow.standbyRoute == StandbyRoute.HOME
+
+    val isEffectiveGuest: Boolean
+        get() = session.isGuest && flow.guestUpgradePhone == null
+
+    val effectivePhone: String?
+        get() = flow.guestUpgradePhone ?: session.activeProfile?.phoneNormalized?.takeUnless { session.isGuest }
+
+    val isSaved: Boolean
+        get() = session.savedCommitCompleted
+}
+
+/**
+ * Deep Kiosk workflow coordinator owning the full end-to-end user journey:
+ * standby auto-start, history lookup & PDPA self-delete, post-scan save/PDPA/print flow,
+ * and unified [uiState] projection over [ScanSessionController].
+ */
+@Stable
 class KioskFlowController(
     private val sessionController: ScanSessionController,
     private val repository: ScanRepository,
@@ -104,16 +119,36 @@ class KioskFlowController(
     private val _flowState = MutableStateFlow(KioskFlowState())
     val flowState: StateFlow<KioskFlowState> = _flowState.asStateFlow()
 
+    private val _uiState = MutableStateFlow(KioskUiState(session = sessionState.value, flow = _flowState.value))
+    val uiState: StateFlow<KioskUiState> = _uiState.asStateFlow()
+
+    private val historyCoordinator = KioskHistoryCoordinator(
+        repository = repository,
+        scope = scope,
+        ioDispatcher = ioDispatcher,
+        clockMs = clockMs,
+        idleTimeoutMs = historyIdleTimeoutMs,
+        currentFlow = { _flowState.value },
+        updateFlow = ::updateFlowState,
+        isStandbyStage = { sessionState.value.stage == SessionStage.STANDBY },
+        onActivity = ::recordActivity,
+        onSoundEvent = onSoundEvent,
+        onMeasureFinishedSound = onMeasureFinishedSound,
+        onDeleteUserReports = onDeleteUserReports,
+    )
+
     private var sessionObserverJob: Job? = null
-    private var historyLookupJob: Job? = null
-    private var historyDeleteJob: Job? = null
-    private var historyIdleJob: Job? = null
     private var commitJob: Job? = null
     private var guestLookupJob: Job? = null
     private var printJob: Job? = null
 
     init {
         startObservingSession()
+    }
+
+    private fun updateFlowState(transform: (KioskFlowState) -> KioskFlowState) {
+        val nextFlow = _flowState.updateAndGetCompat(transform)
+        _uiState.value = KioskUiState(session = sessionState.value, flow = nextFlow)
     }
 
     private fun startObservingSession() {
@@ -137,6 +172,7 @@ class KioskFlowController(
                     lastResultToken = st.resultSessionToken
                     onSessionStageChanged(st.stage)
                 }
+                _uiState.value = KioskUiState(session = st, flow = _flowState.value)
             }
         }
     }
@@ -148,7 +184,7 @@ class KioskFlowController(
                 printJob = null
                 guestLookupJob?.cancel()
                 guestLookupJob = null
-                _flowState.update {
+                updateFlowState {
                     it.copy(
                         showCancelDialog = false,
                         printErrorCode = null,
@@ -157,16 +193,13 @@ class KioskFlowController(
                     )
                 }
             }
-            SessionStage.IDENTIFY -> {
-                clearHistoryAndGoHome()
-            }
+            SessionStage.IDENTIFY -> historyCoordinator.clearAndGoHome()
             SessionStage.RESULT -> {
-                _flowState.update {
+                updateFlowState {
                     it.copy(
                         resultRoute = ResultSubRoute.SUMMARY,
                         pendingOverwriteRecent = false,
                         guestUpgradePhone = null,
-                        guestSavedConfirmed = false,
                         isLookingUpGuestPhone = false,
                         printErrorCode = null,
                         printSummaryText = null,
@@ -186,224 +219,55 @@ class KioskFlowController(
     fun onTopLogoTap() {
         recordActivity("Top logo tap")
         if (sessionState.value.stage == SessionStage.STANDBY) {
-            clearHistoryAndGoHome()
+            historyCoordinator.clearAndGoHome()
         } else {
-            _flowState.update { it.copy(showCancelDialog = true) }
+            updateFlowState { it.copy(showCancelDialog = true) }
         }
     }
 
     fun dismissCancelDialog() {
         recordActivity("Keep measuring")
-        _flowState.update { it.copy(showCancelDialog = false) }
+        updateFlowState { it.copy(showCancelDialog = false) }
     }
 
     fun confirmCancelToStandby() {
         recordActivity("Confirm cancel")
-        _flowState.update { it.copy(showCancelDialog = false) }
+        updateFlowState { it.copy(showCancelDialog = false) }
         sessionController.resetToStandby()
     }
 
     fun startScan(mode: ScanMode) {
         recordActivity("Start $mode")
-        clearHistoryAndGoHome()
+        historyCoordinator.clearAndGoHome()
         sessionController.beginScan(mode)
     }
 
-    // --- Standby History & PDPA Self-Delete ---
+    // --- Standby History & PDPA Self-Delete (delegated to KioskHistoryCoordinator) ---
 
-    fun openHistoryLookup() {
-        recordActivity("Open history lookup")
-        _flowState.update {
-            it.copy(
-                standbyRoute = StandbyRoute.HISTORY_PHONE,
-                history = HistoryFlowState(),
-            )
-        }
-        armHistoryIdleTimer()
-    }
-
-    fun submitHistoryPhone(rawPhone: String) {
-        recordActivity("History phone lookup")
-        val normalized = PhoneNormalizer.normalize(rawPhone)
-        if (normalized == null) {
-            onSoundEvent(SessionSoundEvent.UserError)
-            _flowState.update {
-                it.copy(history = it.history.copy(errorMessageTh = "กรุณากรอกเบอร์มือถือให้ครบ 10 หลัก"))
-            }
-            armHistoryIdleTimer()
-            return
-        }
-        historyLookupJob?.cancel()
-        _flowState.update {
-            it.copy(
-                standbyRoute = StandbyRoute.HISTORY_VIEW,
-                history = HistoryFlowState(
-                    phoneMasked = PhoneNormalizer.mask(normalized),
-                    isLoading = true,
-                ),
-            )
-        }
-        armHistoryIdleTimer()
-        historyLookupJob = scope.launch {
-            val found = repository.findUserByPhone(normalized)
-            val scans = if (found != null) {
-                repository.getScansForUser(found.profile.userUuid, MAX_HISTORY_RECORDS)
-            } else {
-                emptyList()
-            }
-            _flowState.update { cur ->
-                if (cur.standbyRoute == StandbyRoute.HOME) {
-                    cur
-                } else {
-                    cur.copy(
-                        history = cur.history.copy(
-                            userUuid = found?.profile?.userUuid,
-                            scansDesc = scans,
-                            selectedIndex = 0,
-                            isLoading = false,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    fun selectHistoryScan(indexDesc: Int) {
-        recordActivity("Select history scan #$indexDesc")
-        _flowState.update { cur ->
-            val maxIdx = (cur.history.scansDesc.size - 1).coerceAtLeast(0)
-            cur.copy(history = cur.history.copy(selectedIndex = indexDesc.coerceIn(0, maxIdx)))
-        }
-        armHistoryIdleTimer()
-    }
-
-    fun openHistoryDetail(indexDesc: Int) {
-        recordActivity("Open history detail #$indexDesc")
-        _flowState.update { cur ->
-            val scans = cur.history.scansDesc
-            if (scans.isEmpty()) {
-                cur
-            } else {
-                cur.copy(
-                    standbyRoute = StandbyRoute.HISTORY_DETAIL,
-                    history = cur.history.copy(selectedIndex = indexDesc.coerceIn(0, scans.lastIndex)),
-                )
-            }
-        }
-        armHistoryIdleTimer()
-    }
-
-    fun navigateHistoryOlder() {
-        recordActivity("History detail older")
-        _flowState.update { cur ->
-            val next = (cur.history.selectedIndex + 1).coerceAtMost((cur.history.scansDesc.size - 1).coerceAtLeast(0))
-            cur.copy(history = cur.history.copy(selectedIndex = next))
-        }
-        armHistoryIdleTimer()
-    }
-
-    fun navigateHistoryNewer() {
-        recordActivity("History detail newer")
-        _flowState.update { cur ->
-            val next = (cur.history.selectedIndex - 1).coerceAtLeast(0)
-            cur.copy(history = cur.history.copy(selectedIndex = next))
-        }
-        armHistoryIdleTimer()
-    }
-
-    fun backFromHistoryDetail() {
-        recordActivity("History detail back")
-        _flowState.update { it.copy(standbyRoute = StandbyRoute.HISTORY_VIEW) }
-        armHistoryIdleTimer()
-    }
-
-    fun deleteHistoryUserData() {
-        val currentHistory = _flowState.value.history
-        val targetUuid = currentHistory.userUuid ?: return
-        if (currentHistory.isDeleting) return
-        recordActivity("Delete all user data")
-        armHistoryIdleTimer()
-        _flowState.update { it.copy(history = it.history.copy(isDeleting = true)) }
-        historyDeleteJob?.cancel()
-        historyDeleteJob = scope.launch {
-            try {
-                val deletedScanUuids = repository.deleteUserAndScans(
-                    userUuid = targetUuid,
-                    nowEpochMs = clockMs(),
-                )
-                withContext(ioDispatcher) {
-                    onDeleteUserReports(deletedScanUuids)
-                }
-                _flowState.update { cur ->
-                    cur.copy(
-                        history = cur.history.copy(
-                            userUuid = null,
-                            scansDesc = emptyList(),
-                            selectedIndex = 0,
-                            isDeleting = false,
-                            deletedBanner = true,
-                        ),
-                    )
-                }
-                onMeasureFinishedSound()
-            } catch (_: Throwable) {
-                _flowState.update { cur ->
-                    cur.copy(history = cur.history.copy(isDeleting = false))
-                }
-                onSoundEvent(SessionSoundEvent.HardwareError)
-            }
-        }
-    }
-
-    fun clearHistoryAndGoHome() {
-        historyLookupJob?.cancel()
-        historyLookupJob = null
-        historyIdleJob?.cancel()
-        historyIdleJob = null
-        _flowState.update {
-            it.copy(
-                standbyRoute = StandbyRoute.HOME,
-                history = HistoryFlowState(),
-            )
-        }
-    }
-
-    private fun armHistoryIdleTimer() {
-        historyIdleJob?.cancel()
-        historyIdleJob = scope.launch {
-            delay(historyIdleTimeoutMs)
-            if (sessionState.value.stage == SessionStage.STANDBY && _flowState.value.standbyRoute != StandbyRoute.HOME) {
-                clearHistoryAndGoHome()
-            }
-        }
-    }
+    fun openHistoryLookup() = historyCoordinator.openLookup()
+    fun submitHistoryPhone(rawPhone: String) = historyCoordinator.submitPhone(rawPhone)
+    fun selectHistoryScan(indexDesc: Int) = historyCoordinator.selectScan(indexDesc)
+    fun openHistoryDetail(indexDesc: Int) = historyCoordinator.openDetail(indexDesc)
+    fun navigateHistoryOlder() = historyCoordinator.navigateOlder()
+    fun navigateHistoryNewer() = historyCoordinator.navigateNewer()
+    fun backFromHistoryDetail() = historyCoordinator.backFromDetail()
+    fun deleteHistoryUserData() = historyCoordinator.deleteUserData()
+    fun clearHistoryAndGoHome() = historyCoordinator.clearAndGoHome()
 
     // --- Identify, Profile, Weighing & BIA Error Delegates ---
 
-    fun submitPhone(rawPhone: String) {
-        recordActivity("Submit phone")
-        sessionController.submitPhone(rawPhone)
-    }
-
-    fun confirmExistingUser() {
-        recordActivity("Confirm member")
-        sessionController.confirmExistingUser()
-    }
-
-    fun editExistingUserProfile() {
-        recordActivity("Edit member profile")
-        sessionController.editExistingUserProfile()
-    }
-
-    fun selectGuestMode() {
-        recordActivity("Guest selected")
-        sessionController.selectGuestMode()
-    }
-
-    fun submitProfile(gender: Gender, age: Int, heightCm: Int) {
-        recordActivity("Submit profile")
-        sessionController.submitProfile(gender, age, heightCm)
-    }
+    fun submitPhone(rawPhone: String) = runWithActivity("Submit phone") { sessionController.submitPhone(rawPhone) }
+    fun confirmExistingUser() = runWithActivity("Confirm member") { sessionController.confirmExistingUser() }
+    fun editExistingUserProfile() = runWithActivity("Edit member profile") { sessionController.editExistingUserProfile() }
+    fun selectGuestMode() = runWithActivity("Guest selected") { sessionController.selectGuestMode() }
+    fun submitProfile(gender: Gender, age: Int, heightCm: Int) =
+        runWithActivity("Submit profile") { sessionController.submitProfile(gender, age, heightCm) }
+    fun acceptPlausibleOverride() = runWithActivity("Plausibility override") { sessionController.acceptPlausibleOverride() }
+    fun rebindPhoneAndRecalculate(newPhone: String) =
+        runWithActivity("Plausibility rebind phone") { sessionController.rebindPhoneAndRecalculate(newPhone) }
+    fun extendIdleTimeout(extraSec: Int = 60) =
+        runWithActivity("Extend idle timeout") { sessionController.extendTimeout(extraSec) }
+    fun resetToStandby() = runWithActivity("Reset to standby") { sessionController.resetToStandby() }
 
     fun handleBiaErrorPrimary() {
         val code = sessionState.value.resolveBiaErrorCode()
@@ -443,41 +307,17 @@ class KioskFlowController(
         sessionController.resetToStandby()
     }
 
-    fun acceptPlausibleOverride() {
-        recordActivity("Plausibility override")
-        sessionController.acceptPlausibleOverride()
-    }
-
-    fun rebindPhoneAndRecalculate(newPhone: String) {
-        recordActivity("Plausibility rebind phone")
-        sessionController.rebindPhoneAndRecalculate(newPhone)
-    }
-
-    fun extendIdleTimeout(extraSec: Int = 60) {
-        recordActivity("Extend idle timeout")
-        sessionController.extendTimeout(extraSec)
-    }
-
-    fun resetToStandby() {
-        recordActivity("Reset to standby")
-        sessionController.resetToStandby()
-    }
-
     // --- Post-Scan Result, PDPA, Save & Print Flow ---
 
-    fun openResultDetail() {
-        recordActivity("Open detail")
-        _flowState.update { it.copy(resultRoute = ResultSubRoute.DETAIL) }
-    }
-
-    fun backToResultSummary() {
-        recordActivity("Detail back")
-        _flowState.update { it.copy(resultRoute = ResultSubRoute.SUMMARY) }
-    }
-
-    fun openSaveChoice() {
-        recordActivity("Continue to save choice")
-        _flowState.update { it.copy(resultRoute = ResultSubRoute.SAVE_CHOICE) }
+    fun openResultDetail() = navigateResult("Open detail", ResultSubRoute.DETAIL)
+    fun backToResultSummary() = navigateResult("Detail back", ResultSubRoute.SUMMARY)
+    fun openSaveChoice() = navigateResult("Continue to save choice", ResultSubRoute.SAVE_CHOICE)
+    fun choosePrintWithoutSave() = navigateResult("Print without save", routeAfterSave())
+    fun chooseDoneWithoutSave() = navigateResult("Done without save", ResultSubRoute.DONE)
+    fun openA4Preview() = navigateResult("Open A4 preview", ResultSubRoute.A4_PREVIEW)
+    fun backFromA4Preview() = navigateResult("A4 preview back", routeAfterSave())
+    fun cancelGuestSavePhone() {
+        updateFlowState { it.copy(resultRoute = ResultSubRoute.SAVE_CHOICE) }
     }
 
     fun chooseLocalSave(overwrite: Boolean) {
@@ -485,21 +325,15 @@ class KioskFlowController(
         val st = sessionState.value
         if (cur.isCommittingScan) return
         recordActivity("Choose local save")
-        _flowState.update { it.copy(pendingOverwriteRecent = overwrite) }
+        updateFlowState { it.copy(pendingOverwriteRecent = overwrite) }
 
         when {
-            st.savedCommitCompleted || cur.guestSavedConfirmed -> {
-                _flowState.update { it.copy(resultRoute = routeAfterSave()) }
-            }
-            st.isGuest && cur.guestUpgradePhone == null -> {
-                _flowState.update { it.copy(resultRoute = ResultSubRoute.GUEST_SAVE_PHONE) }
-            }
-            !st.isGuest && st.activeProfile?.pdpaAcceptedAtEpochMs != null -> {
+            st.savedCommitCompleted -> updateFlowState { it.copy(resultRoute = routeAfterSave()) }
+            st.isGuest && cur.guestUpgradePhone == null ->
+                updateFlowState { it.copy(resultRoute = ResultSubRoute.GUEST_SAVE_PHONE) }
+            !st.isGuest && st.activeProfile?.pdpaAcceptedAtEpochMs != null ->
                 commitCurrentScan(overwrite = overwrite, guestPhone = null, recordPdpaConsent = false)
-            }
-            else -> {
-                _flowState.update { it.copy(resultRoute = ResultSubRoute.PDPA_CONSENT) }
-            }
+            else -> updateFlowState { it.copy(resultRoute = ResultSubRoute.PDPA_CONSENT) }
         }
     }
 
@@ -512,7 +346,7 @@ class KioskFlowController(
             onSoundEvent(SessionSoundEvent.UserError)
             return
         }
-        _flowState.update { it.copy(guestUpgradePhone = norm, isLookingUpGuestPhone = true) }
+        updateFlowState { it.copy(guestUpgradePhone = norm, isLookingUpGuestPhone = true) }
         guestLookupJob?.cancel()
         guestLookupJob = scope.launch {
             try {
@@ -524,22 +358,18 @@ class KioskFlowController(
                         recordPdpaConsent = false,
                     )
                 } else {
-                    _flowState.update { it.copy(resultRoute = ResultSubRoute.PDPA_CONSENT) }
+                    updateFlowState { it.copy(resultRoute = ResultSubRoute.PDPA_CONSENT) }
                 }
             } finally {
-                _flowState.update { it.copy(isLookingUpGuestPhone = false) }
+                updateFlowState { it.copy(isLookingUpGuestPhone = false) }
             }
         }
-    }
-
-    fun cancelGuestSavePhone() {
-        _flowState.update { it.copy(resultRoute = ResultSubRoute.SAVE_CHOICE) }
     }
 
     fun declinePdpaConsent() {
         if (_flowState.value.isCommittingScan) return
         recordActivity("PDPA decline")
-        _flowState.update {
+        updateFlowState {
             it.copy(
                 guestUpgradePhone = null,
                 resultRoute = ResultSubRoute.SAVE_CHOICE,
@@ -558,30 +388,10 @@ class KioskFlowController(
         )
     }
 
-    fun choosePrintWithoutSave() {
-        recordActivity("Print without save")
-        _flowState.update { it.copy(resultRoute = routeAfterSave()) }
-    }
-
-    fun chooseDoneWithoutSave() {
-        recordActivity("Done without save")
-        _flowState.update { it.copy(resultRoute = ResultSubRoute.DONE) }
-    }
-
     fun pickPrint58mm() {
         val scan = sessionState.value.pendingScan ?: return
         recordActivity("Print 58mm")
         dispatchPrint(PrintTarget.THERMAL_58MM, scan)
-    }
-
-    fun openA4Preview() {
-        recordActivity("Open A4 preview")
-        _flowState.update { it.copy(resultRoute = ResultSubRoute.A4_PREVIEW) }
-    }
-
-    fun backFromA4Preview() {
-        recordActivity("A4 preview back")
-        _flowState.update { it.copy(resultRoute = routeAfterSave()) }
     }
 
     fun confirmPrintA4() {
@@ -592,7 +402,7 @@ class KioskFlowController(
 
     fun skipPrint() {
         recordActivity("Skip print")
-        _flowState.update {
+        updateFlowState {
             it.copy(
                 printSummaryText = null,
                 resultRoute = ResultSubRoute.DONE,
@@ -601,7 +411,7 @@ class KioskFlowController(
     }
 
     fun dismissPrintError() {
-        _flowState.update {
+        updateFlowState {
             it.copy(
                 printErrorCode = null,
                 resultRoute = ResultSubRoute.DONE,
@@ -612,16 +422,13 @@ class KioskFlowController(
     suspend fun renderA4PreviewPage(scan: CanonicalScan, pageIndex: Int, isEn: Boolean): Result<PreviewPageResult> {
         val pipeline = reportPipeline
             ?: return Result.failure(IllegalStateException("ReportPipeline is not configured"))
-        val st = sessionState.value
-        val cur = _flowState.value
-        val effectivePhone = cur.guestUpgradePhone
-            ?: st.activeProfile?.phoneNormalized?.takeUnless { st.isGuest }
+        val ui = uiState.value
         return pipeline.renderPreviewPage(
             scan = scan,
-            phoneNormalized = effectivePhone,
-            historyDesc = st.recentScans,
-            guidance = st.guidance ?: GuidanceEngine.evaluate(scan, st.previousDayScan),
-            viewMode = st.reportViewMode,
+            phoneNormalized = ui.effectivePhone,
+            historyDesc = ui.session.recentScans,
+            guidance = ui.session.guidance ?: GuidanceEngine.evaluate(scan, ui.session.previousDayScan),
+            viewMode = ui.session.reportViewMode,
             pageIndex = pageIndex,
             preferSavedFile = false,
             isEn = isEn,
@@ -640,9 +447,7 @@ class KioskFlowController(
 
     fun dispose() {
         sessionObserverJob?.cancel()
-        historyLookupJob?.cancel()
-        historyDeleteJob?.cancel()
-        historyIdleJob?.cancel()
+        historyCoordinator.dispose()
         commitJob?.cancel()
         guestLookupJob?.cancel()
         printJob?.cancel()
@@ -651,13 +456,23 @@ class KioskFlowController(
     private fun routeAfterSave(): ResultSubRoute =
         if (isBothPrintersOff()) ResultSubRoute.DONE else ResultSubRoute.PRINT_PICK
 
+    private fun navigateResult(reason: String, route: ResultSubRoute) {
+        recordActivity(reason)
+        updateFlowState { it.copy(resultRoute = route) }
+    }
+
+    private inline fun runWithActivity(reason: String, block: () -> Unit) {
+        recordActivity(reason)
+        block()
+    }
+
     private fun commitCurrentScan(
         overwrite: Boolean,
         guestPhone: String?,
         recordPdpaConsent: Boolean,
     ) {
         if (_flowState.value.isCommittingScan) return
-        _flowState.update { it.copy(isCommittingScan = true) }
+        updateFlowState { it.copy(isCommittingScan = true) }
         commitJob?.cancel()
         commitJob = scope.launch {
             try {
@@ -667,9 +482,7 @@ class KioskFlowController(
                         normalizedPhone = guestPhone,
                         overwriteRecent = overwrite,
                         recordPdpaConsent = recordPdpaConsent,
-                    ).also { ok ->
-                        if (ok) _flowState.update { it.copy(guestSavedConfirmed = true) }
-                    }
+                    )
                 } else {
                     sessionController.commitPendingScanAndAwait(
                         overwriteRecent = overwrite,
@@ -678,28 +491,26 @@ class KioskFlowController(
                 }
                 if (committed) {
                     onMeasureFinishedSound()
-                    _flowState.update { it.copy(resultRoute = routeAfterSave()) }
+                    updateFlowState { it.copy(resultRoute = routeAfterSave()) }
                 } else {
                     onSoundEvent(SessionSoundEvent.HardwareError)
                 }
             } finally {
-                _flowState.update { it.copy(isCommittingScan = false) }
+                updateFlowState { it.copy(isCommittingScan = false) }
             }
         }
     }
 
     private fun dispatchPrint(target: PrintTarget, scan: CanonicalScan) {
-        val st = sessionState.value
-        val cur = _flowState.value
+        val ui = uiState.value
+        val st = ui.session
         val isEn = settingsProvider().isEnglish
-        val effectivePhone = cur.guestUpgradePhone
-            ?: st.activeProfile?.phoneNormalized?.takeUnless { st.isGuest }
         val guidance = st.guidance ?: GuidanceEngine.evaluate(scan, st.previousDayScan)
         val statusLabel = when (target) {
             PrintTarget.THERMAL_58MM -> if (isEn) "58mm Thermal Slip" else "ใบเสร็จความร้อน 58 มม."
             else -> if (isEn) "Full A4 Report" else "รายงานขนาด A4"
         }
-        _flowState.update {
+        updateFlowState {
             it.copy(
                 printErrorCode = null,
                 printStatusLabel = statusLabel,
@@ -711,18 +522,18 @@ class KioskFlowController(
             val outcome = printCoordinator.print(
                 PrintRequest(
                     scan = scan,
-                    phoneNormalized = effectivePhone,
+                    phoneNormalized = ui.effectivePhone,
                     historyDesc = st.recentScans,
                     guidance = guidance,
                     viewMode = st.reportViewMode,
-                    isGuest = st.isGuest && cur.guestUpgradePhone == null,
+                    isGuest = ui.isEffectiveGuest,
                     target = target,
                 ),
             )
             if (sessionState.value.stage != SessionStage.RESULT) return@launch
             when (outcome) {
                 is PrintOutcome.Printed -> {
-                    _flowState.update {
+                    updateFlowState {
                         it.copy(
                             printSummaryText = if (isEn) "Printed via ${outcome.channel}" else "พิมพ์เรียบร้อย (${outcome.channel})",
                             resultRoute = ResultSubRoute.DONE,
@@ -730,7 +541,7 @@ class KioskFlowController(
                     }
                 }
                 is PrintOutcome.Disabled -> {
-                    _flowState.update {
+                    updateFlowState {
                         it.copy(
                             printSummaryText = outcome.reasonTh,
                             resultRoute = ResultSubRoute.DONE,
@@ -739,7 +550,7 @@ class KioskFlowController(
                 }
                 is PrintOutcome.Failed -> {
                     onSoundEvent(SessionSoundEvent.HardwareError)
-                    _flowState.update {
+                    updateFlowState {
                         it.copy(
                             printSummaryText = outcome.reasonTh,
                             printErrorCode = KioskErrorCode.PRINTER_UNAVAILABLE,
@@ -753,6 +564,13 @@ class KioskFlowController(
     private fun recordActivity(reason: String) {
         onUserActivity(reason)
         sessionController.touchActivity()
+    }
+
+    private inline fun MutableStateFlow<KioskFlowState>.updateAndGetCompat(
+        transform: (KioskFlowState) -> KioskFlowState,
+    ): KioskFlowState {
+        update(transform)
+        return value
     }
 
     companion object {

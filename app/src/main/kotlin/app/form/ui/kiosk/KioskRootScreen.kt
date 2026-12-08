@@ -19,6 +19,7 @@ import app.form.model.KioskErrorCode
 import app.form.model.ScanHistoryRules
 import app.form.session.KioskFlowController
 import app.form.session.KioskFlowState
+import app.form.session.KioskUiState
 import app.form.session.ResultSubRoute
 import app.form.session.ScanSessionState
 import app.form.session.SessionStage
@@ -77,15 +78,16 @@ fun KioskRootScreen(
     onOpenAdmin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val state by flowController.sessionState.collectAsState()
-    val flow by flowController.flowState.collectAsState()
+    val ui by flowController.uiState.collectAsState()
+    val state = ui.session
+    val flow = ui.flow
     val reduceMotion = rememberReducedMotion()
 
     LaunchedEffect(settings.preferredOwner) {
         flowController.onPreferredOwnerChanged(settings.preferredOwner)
     }
 
-    val isStandbyVisible = state.stage == SessionStage.STANDBY && flow.standbyRoute == StandbyRoute.HOME
+    val isStandbyVisible = ui.isStandbyHome
     val stepNumber = when {
         state.stage == SessionStage.IDENTIFY || state.stage == SessionStage.PROFILE_INPUT -> 1
         state.stage == SessionStage.WEIGHING -> 2
@@ -128,7 +130,7 @@ fun KioskRootScreen(
                 isStandby = isStandbyVisible,
                 stepNumber = stepNumber,
                 isEn = isEn,
-                isGuest = state.isGuest && flow.guestUpgradePhone == null,
+                isGuest = ui.isEffectiveGuest,
                 isExistingMember = state.lookupResult != null,
                 onToggleLang = onToggleLang,
                 onLogoSingleTap = flowController::onTopLogoTap,
@@ -227,8 +229,7 @@ fun KioskRootScreen(
 
                     SessionStage.RESULT -> ResultRouteContent(
                         route = currentRoute.resultRoute,
-                        state = state,
-                        flow = flow,
+                        ui = ui,
                         flowController = flowController,
                         settings = settings,
                         isEn = isEn,
@@ -362,12 +363,13 @@ private fun IdentifyRouteContent(
 @Composable
 private fun ResultRouteContent(
     route: ResultSubRoute,
-    state: ScanSessionState,
-    flow: KioskFlowState,
+    ui: KioskUiState,
     flowController: KioskFlowController,
     settings: AppSettings,
     isEn: Boolean,
 ) {
+    val state = ui.session
+    val flow = ui.flow
     val scan = state.pendingScan ?: return
     val bothPrintersOff = flowController.isBothPrintersOff()
     when (route) {
@@ -394,10 +396,10 @@ private fun ResultRouteContent(
 
         ResultSubRoute.SAVE_CHOICE -> KioskSaveChoiceScreen(
             isEn = isEn,
-            isGuest = state.isGuest && flow.guestUpgradePhone == null,
-            phoneNormalized = flow.guestUpgradePhone ?: state.activeProfile?.phoneNormalized,
+            isGuest = ui.isEffectiveGuest,
+            phoneNormalized = ui.effectivePhone,
             hasRecentWithin10Min = state.recentScanWithin10Min != null,
-            savedAlready = state.savedCommitCompleted || flow.guestSavedConfirmed,
+            savedAlready = ui.isSaved,
             cloudR2Connected = settings.isCloudR2Connected,
             pdpaAlreadyAccepted = !state.isGuest && state.activeProfile?.pdpaAcceptedAtEpochMs != null,
             saveLoading = flow.isCommittingScan,
@@ -418,7 +420,7 @@ private fun ResultRouteContent(
 
         ResultSubRoute.PDPA_CONSENT -> KioskPdpaConsentScreen(
             isEn = isEn,
-            phoneNormalized = flow.guestUpgradePhone ?: state.activeProfile?.phoneNormalized,
+            phoneNormalized = ui.effectivePhone,
             acceptLoading = flow.isCommittingScan,
             onDecline = flowController::declinePdpaConsent,
             onAccept = flowController::acceptPdpaConsent,
@@ -449,7 +451,7 @@ private fun ResultRouteContent(
 
         ResultSubRoute.DONE -> KioskDoneScreen(
             isEn = isEn,
-            savedSuccessfully = state.savedCommitCompleted || flow.guestSavedConfirmed,
+            savedSuccessfully = ui.isSaved,
             printSummary = flow.printSummaryText,
             milestone = state.milestone,
             onPreviewA4 = if (bothPrintersOff) flowController::openA4Preview else null,

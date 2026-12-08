@@ -309,7 +309,7 @@ class KioskFlowControllerTest {
         runCurrent()
         // Printer enabled -> skips PDPA straight to PRINT_PICK!
         assertEquals(ResultSubRoute.PRINT_PICK, flow.flowState.value.resultRoute)
-        assertTrue(flow.flowState.value.guestSavedConfirmed)
+        assertTrue(flow.uiState.value.isSaved)
         assertEquals(1, repo.getScansForUser("u-consented").size)
 
         // Print 58mm -> wait briefly for Dispatchers.IO print job to complete -> DONE
