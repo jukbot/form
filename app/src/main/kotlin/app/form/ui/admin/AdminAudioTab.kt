@@ -85,7 +85,7 @@ fun AdminAudioTab(
             HorizontalDivider(color = FormColors.DividerWarm)
             AdminSwitchRow(
                 title = if (isEn) "Voice-over Narration" else "เสียงบรรยาย (Voice-over)",
-                subtitle = if (isEn) "Spoken guidance on each step (Thai voice only for now)" else "เสียงบรรยายแนะนำแต่ละขั้นตอน (ปัจจุบันมีเฉพาะภาษาไทย)",
+                subtitle = if (isEn) "Spoken guidance on each step (Thai & English)" else "เสียงบรรยายแนะนำแต่ละขั้นตอน (ไทยและอังกฤษ)",
                 checked = settings.voiceOverEnabled,
                 onCheckedChange = { onUpdateSettings(settings.copy(voiceOverEnabled = it)) },
             )

@@ -16,8 +16,13 @@ import org.junit.jupiter.api.Test
 class KioskVoiceCueTest {
 
     @Test
-    fun `VoiceCue defines all 21 pre-recorded Thai clips`() {
+    fun `VoiceCue defines all 21 pre-recorded TH and EN clips`() {
         assertEquals(21, VoiceCue.entries.size)
+        VoiceCue.entries.forEach { cue ->
+            assert(cue.thRes != 0)
+            assert(cue.enRes != 0)
+            assert(cue.thRes != cue.enRes)
+        }
     }
 
     @Test

@@ -282,7 +282,10 @@ class MainActivity : ComponentActivity() {
                 val now = System.currentTimeMillis()
                 val latestScan = runCatching { container.repository.getLatestScanEpochMs() }.getOrNull()
                 if (!ScanHistoryRules.isClockSuspicious(now, BuildConfig.BUILD_TIME_MS, latestScan)) {
-                    runCatching { container.scaleDevice.syncRtc(now) }
+                    try {
+                        container.scaleDevice.syncRtc(now)
+                    } catch (_: Throwable) {
+                    }
                 }
             }
         }
@@ -568,14 +571,19 @@ class MainActivity : ComponentActivity() {
 
     private fun launchAndroidPrintManager(jobTitle: String, pdfFile: File): Boolean = runCatching {
         val pm = getSystemService(Context.PRINT_SERVICE) as PrintManager
-        val trigger = {
+        val trigger: () -> Unit = {
             lockTaskStatusFlow.value = LockTaskController.stopLockTaskIfActive(this)
             pm.print(jobTitle, PdfFilePrintAdapter(pdfFile, jobTitle), null)
         }
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
             trigger()
         } else {
-            runOnUiThread { runCatching { trigger() } }
+            runOnUiThread {
+                try {
+                    trigger()
+                } catch (_: Throwable) {
+                }
+            }
         }
         true
     }.getOrDefault(false)

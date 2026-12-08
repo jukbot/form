@@ -118,13 +118,14 @@ class FormSoundManager(
             }
         }
         scope.launch {
-            runCatching {
+            try {
                 tapId = soundPool.load(appContext, R.raw.sfx_button_tap, 1)
                 hardwareErrId = soundPool.load(appContext, R.raw.sfx_hardware_error, 1)
                 systemErrId = soundPool.load(appContext, R.raw.sfx_system_error, 1)
                 userErrId = soundPool.load(appContext, R.raw.sfx_user_error, 1)
                 scanDoneId = soundPool.load(appContext, R.raw.sfx_scan_completed, 1)
                 measureDoneId = soundPool.load(appContext, R.raw.sfx_measure_finished, 1)
+            } catch (_: Throwable) {
             }
         }
     }
@@ -234,8 +235,14 @@ class FormSoundManager(
         pendingEffectJob = null
         val current = effectPlayer ?: return
         effectPlayer = null
-        runCatching { if (current.isPlaying) current.stop() }
-        runCatching { current.release() }
+        try {
+            if (current.isPlaying) current.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            current.release()
+        } catch (_: Throwable) {
+        }
     }
 
     private fun volumeFrom(settings: AppSettings): Float =
@@ -245,8 +252,9 @@ class FormSoundManager(
         if (sampleId <= 0 || volume <= 0f) return
         val isReady = synchronized(loadedIds) { sampleId in loadedIds }
         if (!isReady) return
-        runCatching {
+        try {
             soundPool.play(sampleId, volume, volume, 1, 0, 1.0f)
+        } catch (_: Throwable) {
         }
     }
 
@@ -267,14 +275,20 @@ class FormSoundManager(
             mp.setOnPreparedListener { ready ->
                 synchronized(this) {
                     if (effectPlayer !== ready) {
-                        runCatching { ready.release() }
+                        try {
+                            ready.release()
+                        } catch (_: Throwable) {
+                        }
                         return@synchronized
                     }
-                    runCatching {
+                    try {
                         ready.setVolume(volume, volume)
                         ready.start()
-                    }.onFailure {
-                        runCatching { ready.release() }
+                    } catch (_: Throwable) {
+                        try {
+                            ready.release()
+                        } catch (_: Throwable) {
+                        }
                         effectPlayer = null
                     }
                 }
@@ -283,13 +297,19 @@ class FormSoundManager(
                 synchronized(this) {
                     if (effectPlayer === done) effectPlayer = null
                 }
-                runCatching { done.release() }
+                try {
+                    done.release()
+                } catch (_: Throwable) {
+                }
             }
             mp.setOnErrorListener { failed, _, _ ->
                 synchronized(this) {
                     if (effectPlayer === failed) effectPlayer = null
                 }
-                runCatching { failed.release() }
+                try {
+                    failed.release()
+                } catch (_: Throwable) {
+                }
                 true
             }
             effectPlayer = mp
@@ -298,7 +318,10 @@ class FormSoundManager(
         }.getOrDefault(false)
 
         if (!ok) {
-            runCatching { mp.release() }
+            try {
+                mp.release()
+            } catch (_: Throwable) {
+            }
             if (effectPlayer === mp) effectPlayer = null
         }
     }

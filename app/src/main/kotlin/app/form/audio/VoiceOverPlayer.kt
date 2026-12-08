@@ -25,9 +25,7 @@ class VoiceOverPlayer(
         if (!preview && !settings.voiceOverEnabled) return
         val volume = settings.audioVolumePct.coerceIn(0, 100) / 100f
         if (volume <= 0f) return
-        val resId = (if (settings.isEnglish) cue.enRes else cue.thRes)
-            ?: (if (preview) cue.thRes else null)
-            ?: return
+        val resId = if (settings.isEnglish) cue.enRes else cue.thRes
 
         val mp = MediaPlayer()
         val ok = runCatching {
@@ -43,14 +41,20 @@ class VoiceOverPlayer(
             mp.setOnPreparedListener { ready ->
                 synchronized(this) {
                     if (player !== ready) {
-                        runCatching { ready.release() }
+                        try {
+                            ready.release()
+                        } catch (_: Throwable) {
+                        }
                         return@synchronized
                     }
-                    runCatching {
+                    try {
                         ready.setVolume(volume, volume)
                         ready.start()
-                    }.onFailure {
-                        runCatching { ready.release() }
+                    } catch (_: Throwable) {
+                        try {
+                            ready.release()
+                        } catch (_: Throwable) {
+                        }
                         player = null
                     }
                 }
@@ -59,13 +63,19 @@ class VoiceOverPlayer(
                 synchronized(this) {
                     if (player === done) player = null
                 }
-                runCatching { done.release() }
+                try {
+                    done.release()
+                } catch (_: Throwable) {
+                }
             }
             mp.setOnErrorListener { failed, _, _ ->
                 synchronized(this) {
                     if (player === failed) player = null
                 }
-                runCatching { failed.release() }
+                try {
+                    failed.release()
+                } catch (_: Throwable) {
+                }
                 true
             }
             player = mp
@@ -74,7 +84,10 @@ class VoiceOverPlayer(
         }.getOrDefault(false)
 
         if (!ok) {
-            runCatching { mp.release() }
+            try {
+                mp.release()
+            } catch (_: Throwable) {
+            }
             if (player === mp) player = null
         }
     }
@@ -87,7 +100,13 @@ class VoiceOverPlayer(
     private fun stopInternal() {
         val current = player ?: return
         player = null
-        runCatching { if (current.isPlaying) current.stop() }
-        runCatching { current.release() }
+        try {
+            if (current.isPlaying) current.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            current.release()
+        } catch (_: Throwable) {
+        }
     }
 }

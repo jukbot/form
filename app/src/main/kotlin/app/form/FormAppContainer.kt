@@ -112,7 +112,12 @@ class FormAppContainer(context: Context) {
             }
         }
         // Warm SQLCipher + Keystore off the main thread so cold start stays responsive.
-        backgroundScope.launch { runCatching { database } }
+        backgroundScope.launch {
+            try {
+                database
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     fun applyPrinterLockFromSettings() {
