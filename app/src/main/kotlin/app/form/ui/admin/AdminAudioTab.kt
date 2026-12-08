@@ -9,13 +9,15 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,7 +42,13 @@ fun AdminAudioTab(
 ) {
     val scope = rememberCoroutineScope()
     val sound = LocalFormSound.current
-    var sliderPct by remember(settings.audioVolumePct) { mutableIntStateOf(settings.audioVolumePct) }
+    val sliderState = rememberSliderState(value = settings.audioVolumePct / 100f)
+    LaunchedEffect(settings.audioVolumePct) {
+        if (!sliderState.isDragging) {
+            sliderState.value = settings.audioVolumePct / 100f
+        }
+    }
+    val sliderPct = (sliderState.value * 100f).roundToInt().coerceIn(0, 100)
     var previewCaption by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -98,15 +106,16 @@ fun AdminAudioTab(
                     )
                 }
                 Slider(
-                    value = sliderPct / 100f,
+                    state = sliderState,
                     onValueChange = { frac ->
-                        val pct = (frac * 100).toInt().coerceIn(0, 100)
-                        sliderPct = pct
+                        sliderState.value = frac
+                        val pct = (frac * 100f).roundToInt().coerceIn(0, 100)
                         onAudioVolumePreview(pct)
                     },
                     onValueChangeFinished = {
-                        if (sliderPct != settings.audioVolumePct) {
-                            onUpdateSettings(settings.copy(audioVolumePct = sliderPct))
+                        val pct = (sliderState.value * 100f).roundToInt().coerceIn(0, 100)
+                        if (pct != settings.audioVolumePct) {
+                            onUpdateSettings(settings.copy(audioVolumePct = pct))
                         }
                     },
                     colors = SliderDefaults.colors(

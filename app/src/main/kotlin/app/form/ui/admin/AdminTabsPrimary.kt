@@ -1,6 +1,13 @@
 package app.form.ui.admin
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -57,13 +64,18 @@ import app.form.theme.FormColors
 import app.form.theme.FormNumericTypography
 import app.form.theme.SpaceGrotesk
 import app.form.ui.kit.FormIcons
+import app.form.ui.kit.FormMotion
 import app.form.ui.kit.FormPdfPreviewPane
 import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
 import app.form.ui.kit.FormSegmentedControl
+import app.form.ui.kit.FormSplitButton
+import app.form.ui.kit.FormSplitMenuItem
 import app.form.ui.kit.FormSurfaceCard
 import app.form.ui.kit.FormWarningBanner
+import app.form.ui.kit.FormWavyProgressBar
 import app.form.ui.kit.formOutlinedFieldColors
+import app.form.ui.kit.rememberReducedMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -571,32 +583,44 @@ private fun AdminDataDatabaseCard(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            FormSecondaryButton(
-                text = if (isEn) "Delete (${selectedIds.size})" else "ลบที่เลือก (${selectedIds.size})",
-                enabled = selectedIds.isNotEmpty(),
-                icon = FormIcons.Delete,
-                modifier = Modifier.weight(1f),
-                minHeight = 56.dp,
-                onClick = onDeleteSelected,
-            )
-            FormSecondaryButton(
-                text = when {
-                    confirmDeleteAll && isEn -> "Tap again: Wipe ALL"
-                    confirmDeleteAll -> "กดซ้ำ: ยืนยันลบทั้งหมด!"
-                    isEn -> "Delete ALL"
-                    else -> "ล้างทั้งหมด (2 ขั้น)"
-                },
-                darkArmed = confirmDeleteAll,
-                icon = FormIcons.Warning,
-                modifier = Modifier.weight(1f),
-                minHeight = 56.dp,
-                onClick = onDeleteAllClick,
-            )
-        }
+        FormSplitButton(
+            text = when {
+                confirmDeleteAll && isEn -> "Tap again: Wipe ALL"
+                confirmDeleteAll -> "กดซ้ำ: ยืนยันลบทั้งหมด!"
+                isEn -> "Delete selected (${selectedIds.size})"
+                else -> "ลบที่เลือก (${selectedIds.size})"
+            },
+            onPrimaryClick = if (confirmDeleteAll) onDeleteAllClick else onDeleteSelected,
+            icon = if (confirmDeleteAll) FormIcons.Warning else FormIcons.Delete,
+            isPrimary = false,
+            darkArmed = confirmDeleteAll,
+            leadingEnabled = confirmDeleteAll || selectedIds.isNotEmpty(),
+            trailingEnabled = true,
+            minHeight = 58.dp,
+            trailingWidth = 58.dp,
+            cornerRadius = 20.dp,
+            fontSize = 18.sp,
+            iconSize = 22.dp,
+            trailingContentDescription = if (isEn) "More delete options" else "ตัวเลือกการลบเพิ่มเติม",
+            menuItems = listOf(
+                FormSplitMenuItem(
+                    label = when {
+                        confirmDeleteAll && isEn -> "Confirm Wipe ALL Data"
+                        confirmDeleteAll -> "ยืนยันล้างข้อมูลทั้งหมด"
+                        isEn -> "Delete ALL data (2-step)..."
+                        else -> "ล้างข้อมูลทั้งหมด (ยืนยัน 2 ขั้น)..."
+                    },
+                    subtitle = if (isEn) {
+                        "Permanently removes every member & scan record"
+                    } else {
+                        "ลบข้อมูลสมาชิกและประวัติการวัดทั้งหมดออกจากเครื่อง"
+                    },
+                    icon = FormIcons.Warning,
+                    destructive = true,
+                    onClick = onDeleteAllClick,
+                ),
+            ),
+        )
     }
 }
 
@@ -687,7 +711,6 @@ private fun AdminBackupRestoreCard(
     var acknowledgedExportSuccess by remember { mutableStateOf<BackupOpState.ExportSuccess?>(null) }
 
     val activeExportSuccess = backupOpState as? BackupOpState.ExportSuccess
-    val showKeyConfirmDialog = activeExportSuccess != null && activeExportSuccess != acknowledgedExportSuccess
 
     FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(16.dp)) {
         Text(
@@ -697,16 +720,43 @@ private fun AdminBackupRestoreCard(
             color = FormColors.CharcoalInk,
         )
 
-        when (backupOpState) {
-            BackupOpState.Idle -> Unit
-            is BackupOpState.InProgress -> FormWarningBanner(text = backupOpState.messageTh)
-            is BackupOpState.ExportSuccess -> FormWarningBanner(
-                text = "Export สำเร็จ (${backupOpState.users} คน, ${backupOpState.scans} ผล) · Recovery Key: ${backupOpState.recoveryKey}",
-            )
-            is BackupOpState.ImportSuccess -> FormWarningBanner(
-                text = if (isEn) "Restore complete: ${backupOpState.summary}" else "กู้คืนสำเร็จ: ${backupOpState.summary}",
-            )
-            is BackupOpState.Error -> FormWarningBanner(text = backupOpState.messageTh, icon = FormIcons.Warning)
+        val reduceMotion = rememberReducedMotion()
+        AnimatedContent(
+            targetState = backupOpState,
+            transitionSpec = {
+                if (reduceMotion) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (fadeIn(tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong)) +
+                        scaleIn(tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong), initialScale = 0.97f)) togetherWith
+                        fadeOut(tween(120, easing = FormMotion.EaseOutStrong))
+                }
+            },
+            label = "backup_op_state",
+        ) { opState ->
+            when (opState) {
+                BackupOpState.Idle -> Unit
+                is BackupOpState.InProgress -> Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FormWarningBanner(text = opState.messageTh)
+                    FormWavyProgressBar(
+                        color = FormColors.CharcoalInk,
+                        trackColor = FormColors.YellowSoft,
+                        strokeWidth = 4.dp,
+                        wavelength = 26.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                is BackupOpState.ExportSuccess -> FormWarningBanner(
+                    text = "Export สำเร็จ (${opState.users} คน, ${opState.scans} ผล) · Recovery Key: ${opState.recoveryKey}",
+                )
+                is BackupOpState.ImportSuccess -> FormWarningBanner(
+                    text = if (isEn) "Restore complete: ${opState.summary}" else "กู้คืนสำเร็จ: ${opState.summary}",
+                )
+                is BackupOpState.Error -> FormWarningBanner(text = opState.messageTh, icon = FormIcons.Warning)
+            }
         }
 
         FormPrimaryButton(
@@ -755,7 +805,7 @@ private fun AdminBackupRestoreCard(
         )
     }
 
-    if (showKeyConfirmDialog && activeExportSuccess != null) {
+    if (activeExportSuccess != null && activeExportSuccess != acknowledgedExportSuccess) {
         AdminExportKeyConfirmDialog(
             isEn = isEn,
             exportSuccess = activeExportSuccess,

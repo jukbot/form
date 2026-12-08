@@ -4,6 +4,8 @@ import android.provider.Settings
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,11 +18,18 @@ import androidx.compose.ui.platform.LocalContext
 
 object FormMotion {
     val EaseOutStrong: Easing = CubicBezierEasing(0.23f, 1f, 0.32f, 1f)
-    const val DURATION_PRESS_MS = 140
+    const val DURATION_PRESS_DOWN_MS = 100
+    const val DURATION_PRESS_RELEASE_MS = 150
     const val DURATION_TOGGLE_MS = 160
     const val DURATION_ENTER_MS = 200
     const val DURATION_EXIT_MS = 140
     const val DURATION_SCORE_REVEAL_MS = 550
+
+    fun pressSpec(reduceMotion: Boolean, pressed: Boolean): FiniteAnimationSpec<Float> = when {
+        reduceMotion -> snap()
+        pressed -> tween(DURATION_PRESS_DOWN_MS, easing = EaseOutStrong)
+        else -> tween(DURATION_PRESS_RELEASE_MS, easing = EaseOutStrong)
+    }
 
     fun directionalSlideSpec(
         reduceMotion: Boolean,

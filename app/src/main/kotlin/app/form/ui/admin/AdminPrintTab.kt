@@ -33,6 +33,8 @@ import app.form.theme.FormColors
 import app.form.ui.kit.FormIcons
 import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
+import app.form.ui.kit.FormSplitButton
+import app.form.ui.kit.FormSplitMenuItem
 import app.form.ui.kit.FormSurfaceCard
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.formOutlinedFieldColors
@@ -112,29 +114,34 @@ fun AdminPrintTab(
                 onCheckedChange = { auto -> controller.updateSettings(settings.copy(autoPrint58mm = auto)) },
             )
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FormPrimaryButton(
-                    text = when {
-                        console.printingSlip && isEn -> "Printing..."
-                        console.printingSlip -> "กำลังพิมพ์..."
-                        isEn -> "Test Print"
-                        else -> "ทดสอบพิมพ์"
-                    },
-                    icon = FormIcons.Receipt,
-                    enabled = !console.printingSlip,
-                    loading = console.printingSlip,
-                    modifier = Modifier.weight(1.3f),
-                    minHeight = 56.dp,
-                    onClick = { controller.runTestPrint(PrintTarget.THERMAL_58MM, isEn) },
-                )
-                FormSecondaryButton(
-                    text = if (isEn) "Head Pattern" else "ลายหัวพิมพ์",
-                    enabled = !console.printingSlip,
-                    modifier = Modifier.weight(1f),
-                    minHeight = 56.dp,
-                    onClick = { controller.runThermalHeadPattern(isEn) },
-                )
-            }
+            FormSplitButton(
+                text = when {
+                    console.printingSlip && isEn -> "Printing..."
+                    console.printingSlip -> "กำลังพิมพ์..."
+                    isEn -> "Test Print 58mm"
+                    else -> "ทดสอบพิมพ์สลิป 58mm"
+                },
+                onPrimaryClick = { controller.runTestPrint(PrintTarget.THERMAL_58MM, isEn) },
+                icon = FormIcons.Receipt,
+                isPrimary = true,
+                enabled = !console.printingSlip,
+                loading = console.printingSlip,
+                minHeight = 58.dp,
+                trailingWidth = 58.dp,
+                cornerRadius = 20.dp,
+                fontSize = 18.sp,
+                iconSize = 24.dp,
+                trailingContentDescription = if (isEn) "More 58mm printer actions" else "คำสั่งพิมพ์ 58mm เพิ่มเติม",
+                menuItems = listOf(
+                    FormSplitMenuItem(
+                        label = if (isEn) "Print Head Pattern" else "พิมพ์ลายทดสอบหัวพิมพ์",
+                        subtitle = if (isEn) "Verify thermal dots & paper alignment" else "ตรวจสอบจุดความร้อนและแนวกระดาษ",
+                        icon = FormIcons.Tune,
+                        enabled = !console.printingSlip,
+                        onClick = { controller.runThermalHeadPattern(isEn) },
+                    ),
+                ),
+            )
         }
 
         // A4 Printer Card (OFF by default)

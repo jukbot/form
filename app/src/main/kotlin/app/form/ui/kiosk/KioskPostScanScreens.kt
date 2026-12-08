@@ -54,6 +54,7 @@ import app.form.model.PhoneNormalizer
 import app.form.report.PreviewPageResult
 import app.form.theme.FormColors
 import app.form.theme.FormNumericTypography
+import app.form.ui.kit.FormCircularWavyProgress
 import app.form.ui.kit.FormIcons
 import app.form.ui.kit.FormPdfPreviewPane
 import app.form.ui.kit.FormPrimaryButton
@@ -566,14 +567,26 @@ fun KioskPrintingScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(88.dp)
-                        .clip(CircleShape)
-                        .background(FormColors.YellowPrimary)
-                        .border(2.5.dp, FormColors.CharcoalInk, CircleShape),
+                    modifier = Modifier.size(116.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(FormIcons.Print, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(44.dp))
+                    FormCircularWavyProgress(
+                        modifier = Modifier.size(116.dp),
+                        color = FormColors.CharcoalInk,
+                        trackColor = FormColors.YellowSoft,
+                        strokeWidth = 4.5.dp,
+                        wavelength = 24.dp,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
+                            .background(FormColors.YellowPrimary)
+                            .border(2.5.dp, FormColors.CharcoalInk, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(FormIcons.Print, contentDescription = null, tint = FormColors.CharcoalInk, modifier = Modifier.size(42.dp))
+                    }
                 }
                 Text(
                     text = if (isEn) "Sending to printer..." else "กำลังพิมพ์รายงาน...",

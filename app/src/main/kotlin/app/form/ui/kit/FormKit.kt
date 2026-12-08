@@ -1,6 +1,7 @@
 package app.form.ui.kit
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,17 +30,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SplitButtonDefaults
+import androidx.compose.material3.SplitButtonLayout
+import androidx.compose.material3.SplitButtonShapes
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,13 +59,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -103,7 +121,7 @@ fun FormPrimaryButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val pressProgress by animateFloatAsState(
         targetValue = if (pressed && interactive) 1f else 0f,
-        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+        animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
         label = "primary_btn_press",
     )
     val shape = RoundedCornerShape(cornerRadius)
@@ -151,10 +169,12 @@ fun FormPrimaryButton(
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
     ) {
         if (loading) {
-            CircularProgressIndicator(
+            FormCircularWavyProgress(
                 modifier = Modifier.size(24.dp),
-                strokeWidth = 3.dp,
+                strokeWidth = 2.5.dp,
+                wavelength = 10.dp,
                 color = FormColors.CharcoalInk,
+                trackColor = FormColors.YellowBorder,
             )
             Spacer(Modifier.width(iconGap))
         } else if (icon != null) {
@@ -196,7 +216,7 @@ fun FormSecondaryButton(
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed && enabled) 0.97f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+        animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
         label = "secondary_btn_press",
     )
     val shape = RoundedCornerShape(cornerRadius)
@@ -407,7 +427,7 @@ fun FormSegmentedControl(
             val pressed by interactionSource.collectIsPressedAsState()
             val pressScale by animateFloatAsState(
                 targetValue = if (pressed) 0.96f else 1f,
-                animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+                animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
                 label = "segment_press_$idx",
             )
             val bg = if (selected) FormColors.YellowPrimary else Color.Transparent
@@ -622,6 +642,456 @@ fun formOutlinedFieldColors(): TextFieldColors {
         unfocusedBorderColor = border,
         cursorColor = ink,
     )
+}
+
+data class FormSplitMenuItem(
+    val label: String,
+    val subtitle: String? = null,
+    val icon: ImageVector? = null,
+    val destructive: Boolean = false,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/**
+ * Material 3 1.5.0 [SplitButtonLayout] wrapped in FORM's tactile Neo-Brutalist style
+ * (solid offset shadow on primary, crisp charcoal ink border, GPU-only press/chevron motion).
+ */
+@Composable
+fun FormSplitButton(
+    text: String,
+    onPrimaryClick: () -> Unit,
+    menuItems: List<FormSplitMenuItem>,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    isPrimary: Boolean = true,
+    darkArmed: Boolean = false,
+    enabled: Boolean = true,
+    leadingEnabled: Boolean = enabled,
+    trailingEnabled: Boolean = enabled && menuItems.any { it.enabled },
+    loading: Boolean = false,
+    trailingContentDescription: String = "More options",
+    minHeight: Dp = 76.dp,
+    trailingWidth: Dp = 64.dp,
+    cornerRadius: Dp = 24.dp,
+    innerCornerRadius: Dp = 8.dp,
+    borderWidth: Dp = 2.dp,
+    shadowOffset: Dp = 3.dp,
+    fontSize: TextUnit = 22.sp,
+    iconSize: Dp = 28.dp,
+    iconGap: Dp = 10.dp,
+    spacing: Dp = 4.dp,
+) {
+    val sound = LocalFormSound.current
+    val reduceMotion = rememberReducedMotion()
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val leadingInteractive = leadingEnabled && !loading
+    val trailingInteractive = trailingEnabled && !loading
+
+    val leadingInteraction = remember { MutableInteractionSource() }
+    val trailingInteraction = remember { MutableInteractionSource() }
+    val leadingPressed by leadingInteraction.collectIsPressedAsState()
+    val trailingPressed by trailingInteraction.collectIsPressedAsState()
+
+    val leadingPressProgress by animateFloatAsState(
+        targetValue = if (leadingPressed && leadingInteractive) 1f else 0f,
+        animationSpec = FormMotion.pressSpec(reduceMotion, leadingPressed),
+        label = "split_leading_press",
+    )
+    val trailingPressProgress by animateFloatAsState(
+        targetValue = if (trailingPressed && trailingInteractive) 1f else 0f,
+        animationSpec = FormMotion.pressSpec(reduceMotion, trailingPressed),
+        label = "split_trailing_press",
+    )
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (menuExpanded) 180f else 0f,
+        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong),
+        label = "split_chevron_rotation",
+    )
+
+    val pressedInner = (innerCornerRadius + 4.dp).coerceAtMost(cornerRadius)
+    val cornerAnimSpec = if (reduceMotion) {
+        snap<Dp>()
+    } else {
+        tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong)
+    }
+    val animatedLeadingShadowInner by animateDpAsState(
+        targetValue = if (leadingPressed && leadingInteractive) pressedInner else innerCornerRadius,
+        animationSpec = cornerAnimSpec,
+        label = "split_leading_shadow_corner",
+    )
+    val animatedTrailingShadowInner by animateDpAsState(
+        targetValue = when {
+            menuExpanded -> cornerRadius
+            trailingPressed && trailingInteractive -> pressedInner
+            else -> innerCornerRadius
+        },
+        animationSpec = cornerAnimSpec,
+        label = "split_trailing_shadow_corner",
+    )
+    val leadingShadowShape = RoundedCornerShape(
+        topStart = cornerRadius,
+        bottomStart = cornerRadius,
+        topEnd = animatedLeadingShadowInner,
+        bottomEnd = animatedLeadingShadowInner,
+    )
+    val trailingShadowShape = RoundedCornerShape(
+        topStart = animatedTrailingShadowInner,
+        bottomStart = animatedTrailingShadowInner,
+        topEnd = cornerRadius,
+        bottomEnd = cornerRadius,
+    )
+
+    val leadingShape = RoundedCornerShape(
+        topStart = cornerRadius,
+        bottomStart = cornerRadius,
+        topEnd = innerCornerRadius,
+        bottomEnd = innerCornerRadius,
+    )
+    val leadingPressedShape = RoundedCornerShape(
+        topStart = cornerRadius,
+        bottomStart = cornerRadius,
+        topEnd = pressedInner,
+        bottomEnd = pressedInner,
+    )
+    val trailingShape = RoundedCornerShape(
+        topStart = innerCornerRadius,
+        bottomStart = innerCornerRadius,
+        topEnd = cornerRadius,
+        bottomEnd = cornerRadius,
+    )
+    val trailingPressedShape = RoundedCornerShape(
+        topStart = pressedInner,
+        bottomStart = pressedInner,
+        topEnd = cornerRadius,
+        bottomEnd = cornerRadius,
+    )
+    val trailingCheckedShape = RoundedCornerShape(cornerRadius)
+
+    val leadingShapes = SplitButtonShapes(
+        shape = leadingShape,
+        pressedShape = leadingPressedShape,
+        checkedShape = leadingShape,
+    )
+    val trailingShapes = SplitButtonShapes(
+        shape = trailingShape,
+        pressedShape = trailingPressedShape,
+        checkedShape = trailingCheckedShape,
+    )
+
+    val colors = if (isPrimary) {
+        ButtonDefaults.buttonColors(
+            containerColor = FormColors.YellowPrimary,
+            contentColor = FormColors.CharcoalInk,
+            disabledContainerColor = if (loading) FormColors.YellowSoft else FormColors.DisabledBg,
+            disabledContentColor = if (loading) FormColors.CharcoalInk else FormColors.InkMuted,
+        )
+    } else {
+        val bgColor = if (darkArmed) FormColors.CharcoalInk else FormColors.SurfaceWhite
+        val fgColor = if (darkArmed) FormColors.SurfaceWhite else FormColors.CharcoalInk
+        ButtonDefaults.buttonColors(
+            containerColor = bgColor,
+            contentColor = fgColor,
+            disabledContainerColor = FormColors.SurfaceWhite.copy(alpha = 0.6f),
+            disabledContentColor = FormColors.InkMuted,
+        )
+    }
+    val zeroElevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp)
+
+    fun Modifier.neoSplitModifier(
+        shape: Shape,
+        interactive: Boolean,
+        pressProgress: Float,
+    ): Modifier = if (isPrimary) {
+        this
+            .padding(bottom = shadowOffset)
+            .then(
+                if (interactive) {
+                    Modifier.drawBehind {
+                        val outline = shape.createOutline(size, layoutDirection, this)
+                        translate(top = shadowOffset.toPx()) {
+                            drawOutline(outline = outline, color = FormColors.CharcoalInk)
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .graphicsLayer {
+                if (interactive) {
+                    translationY = (shadowOffset - 0.5.dp).coerceAtLeast(0.dp).toPx() * pressProgress
+                }
+            }
+    } else {
+        this.graphicsLayer {
+            val scale = 1f - 0.03f * pressProgress
+            scaleX = scale
+            scaleY = scale
+        }
+    }
+
+    SplitButtonLayout(
+        modifier = modifier.fillMaxWidth(),
+        spacing = spacing,
+        leadingButton = {
+            SplitButtonDefaults.LeadingButton(
+                onClick = {
+                    sound.playButtonTap()
+                    onPrimaryClick()
+                },
+                enabled = leadingInteractive,
+                shapes = leadingShapes,
+                colors = colors,
+                elevation = zeroElevation,
+                border = BorderStroke(
+                    width = borderWidth,
+                    color = if (leadingInteractive || loading || !isPrimary) {
+                        if (leadingInteractive || loading) FormColors.CharcoalInk else FormColors.DisabledBorder
+                    } else {
+                        FormColors.DisabledBorder
+                    },
+                ),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                interactionSource = leadingInteraction,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .neoSplitModifier(leadingShadowShape, leadingInteractive, leadingPressProgress)
+                    .height(minHeight),
+            ) {
+                if (loading) {
+                    FormCircularWavyProgress(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.5.dp,
+                        wavelength = 10.dp,
+                        color = FormColors.CharcoalInk,
+                        trackColor = FormColors.YellowBorder,
+                    )
+                    Spacer(Modifier.width(iconGap))
+                } else if (icon != null) {
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
+                    Spacer(Modifier.width(iconGap))
+                }
+                Text(
+                    text = text,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        trailingButton = {
+            Box {
+                SplitButtonDefaults.TrailingButton(
+                    checked = menuExpanded,
+                    onCheckedChange = { open ->
+                        sound.playButtonTap()
+                        menuExpanded = open
+                    },
+                    enabled = trailingInteractive,
+                    shapes = trailingShapes,
+                    colors = colors,
+                    elevation = zeroElevation,
+                    border = BorderStroke(
+                        width = borderWidth,
+                        color = if (trailingInteractive) FormColors.CharcoalInk else FormColors.DisabledBorder,
+                    ),
+                    contentPadding = PaddingValues(0.dp),
+                    interactionSource = trailingInteraction,
+                    modifier = Modifier
+                        .width(trailingWidth)
+                        .neoSplitModifier(trailingShadowShape, trailingInteractive, trailingPressProgress)
+                        .height(minHeight)
+                        .semantics { contentDescription = trailingContentDescription },
+                ) {
+                    Icon(
+                        imageVector = FormIcons.ChevronDown,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(iconSize.coerceAtMost(28.dp))
+                            .graphicsLayer { rotationZ = chevronRotation },
+                    )
+                }
+
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    offset = DpOffset(x = 0.dp, y = 6.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = FormColors.SurfaceWhite,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
+                    border = BorderStroke(2.dp, FormColors.CharcoalInk),
+                ) {
+                    menuItems.forEach { item ->
+                        DropdownMenuItem(
+                            enabled = item.enabled,
+                            onClick = {
+                                sound.playButtonTap()
+                                menuExpanded = false
+                                item.onClick()
+                            },
+                            leadingIcon = item.icon?.let { itemIcon ->
+                                {
+                                    Icon(
+                                        imageVector = itemIcon,
+                                        contentDescription = null,
+                                        tint = when {
+                                            !item.enabled -> FormColors.InkMuted
+                                            item.destructive -> FormColors.Danger
+                                            else -> FormColors.CharcoalInk
+                                        },
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            },
+                            text = {
+                                Column(
+                                    modifier = Modifier.padding(vertical = 4.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = item.label,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = when {
+                                            !item.enabled -> FormColors.InkMuted
+                                            item.destructive -> FormColors.Danger
+                                            else -> FormColors.CharcoalInk
+                                        },
+                                    )
+                                    item.subtitle?.let { sub ->
+                                        Text(
+                                            text = sub,
+                                            fontSize = 13.sp,
+                                            lineHeight = 18.sp,
+                                            color = FormColors.InkSecondary,
+                                        )
+                                    }
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 56.dp),
+                        )
+                    }
+                }
+            }
+        },
+    )
+}
+
+/**
+ * Material 3 1.5.0 [LinearWavyProgressIndicator] styled for FORM with automatic reduced-motion
+ * flattening (`amplitude = 0f`, `waveSpeed = 0.dp` when reduced motion is active).
+ */
+@Composable
+fun FormWavyProgressBar(
+    modifier: Modifier = Modifier,
+    progress: (() -> Float)? = null,
+    color: Color = FormColors.CharcoalInk,
+    trackColor: Color = FormColors.YellowSoft,
+    strokeWidth: Dp = 4.dp,
+    wavelength: Dp = 28.dp,
+    amplitude: Float = 1f,
+) {
+    val reduceMotion = rememberReducedMotion()
+    val density = LocalDensity.current
+    val stroke = remember(strokeWidth, density) {
+        Stroke(width = with(density) { strokeWidth.toPx() }, cap = StrokeCap.Round)
+    }
+    val effectiveAmplitude = if (reduceMotion) 0f else amplitude.coerceIn(0f, 1f)
+
+    if (progress != null) {
+        if (reduceMotion || effectiveAmplitude == 0f) {
+            LinearWavyProgressIndicator(
+                progress = progress,
+                modifier = modifier,
+                color = color,
+                trackColor = trackColor,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = { 0f },
+                wavelength = wavelength,
+                waveSpeed = 0.dp,
+            )
+        } else {
+            LinearWavyProgressIndicator(
+                progress = progress,
+                modifier = modifier,
+                color = color,
+                trackColor = trackColor,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = { effectiveAmplitude },
+                wavelength = wavelength,
+            )
+        }
+    } else {
+        if (reduceMotion || effectiveAmplitude == 0f) {
+            LinearWavyProgressIndicator(
+                modifier = modifier,
+                color = color,
+                trackColor = trackColor,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = 0f,
+                wavelength = wavelength,
+                waveSpeed = 0.dp,
+            )
+        } else {
+            LinearWavyProgressIndicator(
+                modifier = modifier,
+                color = color,
+                trackColor = trackColor,
+                stroke = stroke,
+                trackStroke = stroke,
+                amplitude = effectiveAmplitude,
+                wavelength = wavelength,
+            )
+        }
+    }
+}
+
+/**
+ * Material 3 1.5.0 [CircularWavyProgressIndicator] styled for FORM with automatic reduced-motion
+ * flattening. Never place on Standby screens.
+ */
+@Composable
+fun FormCircularWavyProgress(
+    modifier: Modifier = Modifier,
+    color: Color = FormColors.CharcoalInk,
+    trackColor: Color = FormColors.YellowSoft,
+    strokeWidth: Dp = 4.dp,
+    wavelength: Dp = 22.dp,
+    amplitude: Float = 1f,
+) {
+    val reduceMotion = rememberReducedMotion()
+    val density = LocalDensity.current
+    val stroke = remember(strokeWidth, density) {
+        Stroke(width = with(density) { strokeWidth.toPx() }, cap = StrokeCap.Round)
+    }
+    if (reduceMotion) {
+        CircularWavyProgressIndicator(
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor,
+            stroke = stroke,
+            trackStroke = stroke,
+            amplitude = 0f,
+            wavelength = wavelength,
+            waveSpeed = 0.dp,
+        )
+    } else {
+        CircularWavyProgressIndicator(
+            modifier = modifier,
+            color = color,
+            trackColor = trackColor,
+            stroke = stroke,
+            trackStroke = stroke,
+            amplitude = amplitude.coerceIn(0f, 1f),
+            wavelength = wavelength,
+        )
+    }
 }
 
 private val DASH_BORDER_EFFECT = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)

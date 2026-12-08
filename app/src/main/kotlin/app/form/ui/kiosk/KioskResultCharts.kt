@@ -289,7 +289,7 @@ internal fun SegmentCalloutBox(
     val pressed by interactionSource.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_PRESS_MS, easing = FormMotion.EaseOutStrong),
+        animationSpec = FormMotion.pressSpec(reduceMotion, pressed),
         label = "segment_callout_press",
     )
 

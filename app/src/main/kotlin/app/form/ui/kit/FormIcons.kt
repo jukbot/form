@@ -280,6 +280,14 @@ object FormIcons {
         }
     }
 
+    val ChevronDown: ImageVector by lazy {
+        vec("ChevronDown") {
+            strokePath(2.4f) {
+                moveTo(6f, 9f); lineTo(12f, 15f); lineTo(18f, 9f)
+            }
+        }
+    }
+
     val Check: ImageVector by lazy {
         vec("Check") {
             strokePath(3.2f) {

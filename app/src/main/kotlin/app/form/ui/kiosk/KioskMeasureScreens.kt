@@ -1,6 +1,7 @@
 package app.form.ui.kiosk
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -75,6 +76,7 @@ import app.form.ui.kit.FormStatusPill
 import app.form.ui.kit.FormSurfaceCard
 import app.form.ui.kit.FormVoiceCaptionBar
 import app.form.ui.kit.FormWarningBanner
+import app.form.ui.kit.FormWavyProgressBar
 import app.form.ui.kit.MetricStatus
 import app.form.ui.kit.rememberReducedMotion
 import kotlin.math.pow
@@ -214,6 +216,53 @@ fun KioskWeighingScreen(
                     color = FormColors.InkSecondary,
                     modifier = Modifier.padding(bottom = 14.dp),
                 )
+            }
+
+            // Fixed-height wave/lock stability strip (zero layout shift; smooth 160ms crossfade;
+            // zero infinite animation when waiting or locked)
+            val stripState = when {
+                isLocked -> 2
+                shownKg > 0.5 -> 1
+                else -> 0
+            }
+            Crossfade(
+                targetState = stripState,
+                animationSpec = if (reduceMotion) snap() else tween(FormMotion.DURATION_TOGGLE_MS, easing = FormMotion.EaseOutStrong),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(12.dp),
+                label = "weighing_stability_strip",
+            ) { state ->
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (state) {
+                        2 -> FormWavyProgressBar(
+                            progress = { 1f },
+                            amplitude = 0f,
+                            color = FormColors.SuccessGreen,
+                            trackColor = FormColors.YellowSoft,
+                            strokeWidth = 4.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        1 -> FormWavyProgressBar(
+                            color = FormColors.CharcoalInk,
+                            trackColor = FormColors.YellowSoft,
+                            strokeWidth = 4.dp,
+                            wavelength = 28.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        else -> FormWavyProgressBar(
+                            progress = { 0f },
+                            amplitude = 0f,
+                            color = FormColors.CharcoalInk,
+                            trackColor = FormColors.YellowBorder.copy(alpha = 0.45f),
+                            strokeWidth = 3.5.dp,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
             }
 
             AnimatedVisibility(

@@ -38,8 +38,9 @@ import app.form.theme.FormColors
 import app.form.theme.SpaceGrotesk
 import app.form.ui.kit.FormCautionBanner
 import app.form.ui.kit.FormIcons
-import app.form.ui.kit.FormPrimaryButton
 import app.form.ui.kit.FormSecondaryButton
+import app.form.ui.kit.FormSplitButton
+import app.form.ui.kit.FormSplitMenuItem
 import app.form.ui.kit.FormSurfaceCard
 
 /**
@@ -83,17 +84,42 @@ fun KioskStandbyScreen(
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                FormPrimaryButton(
+                FormSplitButton(
                     text = KioskCopy.standbyStartBtn(isEn),
-                    onClick = { onStartScan(ScanMode.FULL_BIA) },
+                    onPrimaryClick = { onStartScan(ScanMode.FULL_BIA) },
                     icon = FormIcons.TouchApp,
+                    isPrimary = true,
                     minHeight = 86.dp,
+                    trailingWidth = 72.dp,
                     cornerRadius = 26.dp,
                     borderWidth = 2.5.dp,
                     shadowOffset = 5.dp,
-                    fontSize = 28.sp,
-                    iconSize = 36.dp,
-                    iconGap = 12.dp,
+                    fontSize = 26.sp,
+                    iconSize = 34.dp,
+                    iconGap = 10.dp,
+                    trailingContentDescription = if (isEn) "Choose scan mode" else "เลือกโหมดการวัด",
+                    menuItems = listOf(
+                        FormSplitMenuItem(
+                            label = if (isEn) "Weight Only" else "ชั่งน้ำหนักอย่างเดียว",
+                            subtitle = if (isEn) {
+                                "No electrical current · safe for pacemakers & pregnancy"
+                            } else {
+                                "ไม่ปล่อยกระแสไฟ · ปลอดภัยสำหรับผู้ติดเครื่องกระตุ้นหัวใจ/ตั้งครรภ์"
+                            },
+                            icon = FormIcons.Scale,
+                            onClick = { onStartScan(ScanMode.WEIGHT_ONLY) },
+                        ),
+                        FormSplitMenuItem(
+                            label = if (isEn) "Full Body Analysis (BIA)" else "วัดองค์ประกอบร่างกายครบชุด (BIA)",
+                            subtitle = if (isEn) {
+                                "Weight, muscle, body fat & segmental balance"
+                            } else {
+                                "น้ำหนัก มวลกล้ามเนื้อ ไขมัน และสมดุลรายส่วน"
+                            },
+                            icon = FormIcons.Bolt,
+                            onClick = { onStartScan(ScanMode.FULL_BIA) },
+                        ),
+                    ),
                 )
 
                 FormSecondaryButton(
