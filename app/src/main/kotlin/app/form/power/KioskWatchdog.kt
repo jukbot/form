@@ -1,7 +1,5 @@
 package app.form.power
 
-import android.app.Activity
-import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -10,8 +8,8 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Lightweight crash persistence, crash-loop circuit breaker (>3 crashes in 60s -> Safe Recovery),
- * and optional Device Owner LockTask enforcement for unmanned ZC-356 kiosks.
+ * Lightweight crash persistence and crash-loop circuit breaker (>3 crashes in 60s -> Safe Recovery)
+ * for unmanned ZC-356 kiosks.
  */
 object KioskWatchdog {
     private const val CRASH_FILE_NAME = "last_crash.txt"
@@ -109,7 +107,4 @@ object KioskWatchdog {
         val file = File(context.applicationContext.filesDir, CRASH_FILE_NAME)
         if (file.exists()) file.delete()
     }
-
-    fun tryStartLockTaskIfAllowed(activity: Activity): Boolean =
-        LockTaskController.applyLockTaskPolicy(activity, enabled = true).isActive
 }

@@ -85,7 +85,6 @@ import kotlin.math.floor
 import kotlinx.coroutines.launch
 
 private const val MAX_CHART_SCANS = 365
-private const val VISIBLE_CHART_SLOTS = 8
 
 /**
  * `K-HIS-01..03`: Past measurement history viewer for returning members via phone lookup.
