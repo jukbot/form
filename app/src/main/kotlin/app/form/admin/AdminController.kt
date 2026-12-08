@@ -22,7 +22,6 @@ import app.form.report.PrintOutcome
 import app.form.report.PrintTarget
 import app.form.report.ReportFileManager
 import app.form.report.ReportPipeline
-import app.form.report.ReportPrintCoordinator
 import app.form.report.TestPrintSampleFactory
 import app.form.session.ReportViewMode
 import kotlinx.coroutines.CoroutineDispatcher
@@ -123,15 +122,13 @@ data class AdminConsoleState(
 class AdminController(
     val adminPinManager: AdminPinManager,
     val repository: ScanRepository,
-    val printCoordinator: ReportPrintCoordinator,
-    val reportFileManager: ReportFileManager,
+    private val reportPipeline: ReportPipeline,
     private val scaleDevice: ScaleDevice,
     private val biaDevice: BiaDevice,
     private val printerDiagnostics: AdminPrinterDiagnostics,
     private val settingsProvider: () -> AppSettings,
     private val saveSettings: (AppSettings) -> Unit,
     private val scope: CoroutineScope,
-    private val reportPipeline: ReportPipeline? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val sound: FormSoundPlayer = NoOpFormSoundPlayer,
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -142,6 +139,8 @@ class AdminController(
     private val onForcePowerTier: (PowerTier, String) -> Unit = { _, _ -> },
     private val onWakeDisplay: (String) -> Unit = {},
 ) {
+    val reportFileManager: ReportFileManager
+        get() = reportPipeline.fileManager
     private val _state = MutableStateFlow(
         AdminConsoleState(
             detectedBmhFw = cachedFirmwareProvider() ?: settingsProvider().bmhFirmwareVersion,
@@ -366,7 +365,7 @@ class AdminController(
                 )
             }
             val outcome = try {
-                printCoordinator.print(TestPrintSampleFactory.buildTestRequest(target))
+                reportPipeline.print(TestPrintSampleFactory.buildTestRequest(target))
             } finally {
                 _state.update {
                     it.copy(
@@ -715,24 +714,19 @@ class AdminController(
         phoneNormalized: String?,
         pageIndex: Int,
         isEn: Boolean,
-    ): Result<PreviewPageResult> {
-        val pipeline = reportPipeline
-            ?: return Result.failure(IllegalStateException("ReportPipeline is not configured"))
-        return pipeline.renderPreviewPage(
-            scan = scan,
-            phoneNormalized = phoneNormalized,
-            historyDesc = emptyList(),
-            guidance = GuidanceEngine.evaluate(scan, null),
-            viewMode = ReportViewMode.ADVANCED,
-            pageIndex = pageIndex,
-            preferSavedFile = true,
-            isEn = isEn,
-        )
-    }
+    ): Result<PreviewPageResult> = reportPipeline.renderPreviewPage(
+        scan = scan,
+        phoneNormalized = phoneNormalized,
+        historyDesc = emptyList(),
+        guidance = GuidanceEngine.evaluate(scan, null),
+        viewMode = ReportViewMode.ADVANCED,
+        pageIndex = pageIndex,
+        preferSavedFile = true,
+        isEn = isEn,
+    )
 
     fun clearPreviewCacheAsync() {
-        val pipeline = reportPipeline ?: return
-        scope.launch(ioDispatcher) { pipeline.clearPreviewCache() }
+        scope.launch(ioDispatcher) { reportPipeline.clearPreviewCache() }
     }
 
     fun dispose() {

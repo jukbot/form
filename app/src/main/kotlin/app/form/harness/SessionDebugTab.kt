@@ -35,7 +35,7 @@ import app.form.power.IdlePowerController
 import app.form.report.PrintOutcome
 import app.form.report.PrintRequest
 import app.form.report.PrintTarget
-import app.form.report.ReportPrintCoordinator
+import app.form.report.ReportPipeline
 import app.form.session.ReportViewMode
 import app.form.session.ScanSessionController
 import app.form.session.ScanSessionState
@@ -45,7 +45,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun SessionDebugTab(
     controller: ScanSessionController,
-    printCoordinator: ReportPrintCoordinator,
+    reportPipeline: ReportPipeline,
     powerController: IdlePowerController,
     settings: AppSettings,
 ) {
@@ -142,7 +142,7 @@ fun SessionDebugTab(
             SessionStage.RESULT -> ResultStageCard(
                 state = state,
                 settings = settings,
-                printCoordinator = printCoordinator,
+                reportPipeline = reportPipeline,
                 onToggleViewMode = controller::toggleReportViewMode,
                 onExtendTimeout = { controller.extendTimeout(60) },
                 onCommitScan = { overwrite -> controller.commitPendingScan(overwriteRecent = overwrite) },
@@ -303,7 +303,7 @@ private fun PlausibilityStageCard(
 private fun ResultStageCard(
     state: ScanSessionState,
     settings: AppSettings,
-    printCoordinator: ReportPrintCoordinator,
+    reportPipeline: ReportPipeline,
     onToggleViewMode: (ReportViewMode) -> Unit,
     onExtendTimeout: () -> Unit,
     onCommitScan: (Boolean) -> Unit,
@@ -370,7 +370,7 @@ private fun ResultStageCard(
             fun triggerPrint(target: PrintTarget) {
                 scope.launch {
                     printStatus = "กำลังส่งพิมพ์ (${target.name})..."
-                    val outcome = printCoordinator.print(
+                    val outcome = reportPipeline.print(
                         PrintRequest(
                             scan = scan,
                             phoneNormalized = state.activeProfile?.phoneNormalized?.takeUnless { state.isGuest },

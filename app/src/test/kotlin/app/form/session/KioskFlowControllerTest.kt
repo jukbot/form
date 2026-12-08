@@ -19,7 +19,8 @@ import app.form.model.ScanMode
 import app.form.model.ScanRepository
 import app.form.model.UserLookupResult
 import app.form.model.UserProfile
-import app.form.report.ReportPrintCoordinator
+import app.form.report.ReportFileManager
+import app.form.report.ReportPipeline
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -157,10 +158,11 @@ class KioskFlowControllerTest {
             override suspend fun printBytes(payload: ByteArray): Result<Unit> = Result.success(Unit)
             override suspend fun closeForHandoff() = Unit
         }
-        val coordinator = ReportPrintCoordinator(
+        val tmpBase = File(System.getProperty("java.io.tmpdir"), "form-kiosk-flow-test")
+        val pipeline = ReportPipeline(
             settingsProvider = { settings },
-            renderA4Pdf = { _, _, _, _, _, _ -> byteArrayOf(0x25, 0x50, 0x44, 0x46) },
-            renderThermal58mm = { _, _, _, _, _, _ ->
+            renderA4WithOptions = { _, _, _, _, _ -> byteArrayOf(0x25, 0x50, 0x44, 0x46) },
+            renderThermalWithOptions = { _, _, _, _, _, _ ->
                 EscPosBandEncoder.EncodedJob(
                     chunks = emptyList(),
                     totalBytes = 0,
@@ -168,7 +170,8 @@ class KioskFlowControllerTest {
                     rasterBands = 0,
                 )
             },
-            savePdfArtifact = { _, _, _ -> File("/tmp/unused.pdf") },
+            fileManager = ReportFileManager(File(tmpBase, "reports"), File(tmpBase, "guest_tmp")),
+            previewCacheDir = File(tmpBase, "preview"),
             usbA4Printer = dummyUsbPrinter,
             printThermalJob = { Result.success(5L) },
         )
@@ -183,7 +186,7 @@ class KioskFlowControllerTest {
         val flow = KioskFlowController(
             sessionController = session,
             repository = repo,
-            printCoordinator = coordinator,
+            reportPipeline = pipeline,
             settingsProvider = { settings },
             scope = this,
             ioDispatcher = StandardTestDispatcher(testScheduler),

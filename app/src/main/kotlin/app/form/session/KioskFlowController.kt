@@ -15,7 +15,6 @@ import app.form.report.PrintOutcome
 import app.form.report.PrintRequest
 import app.form.report.PrintTarget
 import app.form.report.ReportPipeline
-import app.form.report.ReportPrintCoordinator
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -100,10 +99,9 @@ data class KioskUiState(
 class KioskFlowController(
     private val sessionController: ScanSessionController,
     private val repository: ScanRepository,
-    private val printCoordinator: ReportPrintCoordinator,
+    private val reportPipeline: ReportPipeline,
     private val settingsProvider: () -> AppSettings,
     private val scope: CoroutineScope,
-    private val reportPipeline: ReportPipeline? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val historyIdleTimeoutMs: Long = 60_000L,
@@ -420,10 +418,8 @@ class KioskFlowController(
     }
 
     suspend fun renderA4PreviewPage(scan: CanonicalScan, pageIndex: Int, isEn: Boolean): Result<PreviewPageResult> {
-        val pipeline = reportPipeline
-            ?: return Result.failure(IllegalStateException("ReportPipeline is not configured"))
         val ui = uiState.value
-        return pipeline.renderPreviewPage(
+        return reportPipeline.renderPreviewPage(
             scan = scan,
             phoneNormalized = ui.effectivePhone,
             historyDesc = ui.session.recentScans,
@@ -436,8 +432,7 @@ class KioskFlowController(
     }
 
     fun clearPreviewCacheAsync() {
-        val pipeline = reportPipeline ?: return
-        scope.launch(ioDispatcher) { pipeline.clearPreviewCache() }
+        scope.launch(ioDispatcher) { reportPipeline.clearPreviewCache() }
     }
 
     fun isBothPrintersOff(): Boolean {
@@ -519,7 +514,7 @@ class KioskFlowController(
         }
         printJob?.cancel()
         printJob = scope.launch {
-            val outcome = printCoordinator.print(
+            val outcome = reportPipeline.print(
                 PrintRequest(
                     scan = scan,
                     phoneNormalized = ui.effectivePhone,

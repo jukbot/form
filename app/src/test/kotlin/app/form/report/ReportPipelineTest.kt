@@ -38,10 +38,10 @@ class ReportPipelineTest {
     )
 
     @Test
-    fun `ReportPipeline reuses cached preview PDF across pages and dispatches Phase II R2 upload seam`(
+    fun `ReportPipeline builds options, caches preview PDF across pages, and clears preview cache`(
         @TempDir tmpDir: File,
     ) = runTest {
-        var settings = AppSettings(
+        val settings = AppSettings(
             unitSystem = UnitSystem.IMPERIAL,
             languageCode = "en",
             a4ColorMode = "BW",
@@ -52,7 +52,6 @@ class ReportPipelineTest {
             r2Connected = false,
         )
         var renderCalls = 0
-        var uploadedKey: String? = null
         val fileMgr = ReportFileManager(File(tmpDir, "reports"), File(tmpDir, "guest_tmp"))
         val previewCache = File(tmpDir, "pdf_preview")
 
@@ -80,12 +79,6 @@ class ReportPipelineTest {
                 assertTrue(file.exists())
                 Result.success(RenderedPdfPage(pageCount = 2, bitmap = null))
             },
-            cloudUploader = object : ReportCloudUploader {
-                override suspend fun uploadA4Pdf(scanUuid: String, pdfFile: File, settings: AppSettings): Result<String> {
-                    uploadedKey = "${settings.r2Bucket}/$scanUuid.pdf"
-                    return Result.success("https://cdn.form.fit/$scanUuid.pdf")
-                }
-            },
         )
 
         // 1. Options assembly reads settings + firmware cleanly
@@ -108,15 +101,21 @@ class ReportPipelineTest {
         pipeline.clearPreviewCache()
         assertEquals(0, previewCache.listFiles().orEmpty().size)
 
-        // 4. Phase II Cloudflare R2 upload fails safely when disconnected, succeeds when connected
-        val offlineRes = pipeline.uploadA4ToCloud(scan, "0812345678", emptyList(), guidance)
-        assertTrue(offlineRes.isFailure)
+        // 4. Printing delegates through the internal coordinator seam (honors enable toggles + admin test override)
+        val disabledOutcome = pipeline.print(
+            PrintRequest(
+                scan = scan,
+                phoneNormalized = "0812345678",
+                historyDesc = emptyList(),
+                guidance = guidance,
+                target = PrintTarget.THERMAL_58MM,
+                ignoreEnableToggle = false,
+            ),
+        )
+        assertTrue(disabledOutcome is PrintOutcome.Disabled)
 
-        settings = settings.copy(r2Connected = true)
-        val onlineRes = pipeline.uploadA4ToCloud(scan, "0812345678", emptyList(), guidance)
-        assertTrue(onlineRes.isSuccess)
-        assertEquals("https://cdn.form.fit/scn-pipe-1.pdf", onlineRes.getOrNull())
-        assertEquals("form-reports/scn-pipe-1.pdf", uploadedKey)
-        assertFalse(fileMgr.findReportFile("scn-pipe-1") == null)
+        val testPrintOutcome = pipeline.print(TestPrintSampleFactory.buildTestRequest(PrintTarget.THERMAL_58MM))
+        assertTrue(testPrintOutcome is PrintOutcome.Printed)
+        assertFalse(fileMgr.findReportFile(scan.scanUuid) != null)
     }
 }

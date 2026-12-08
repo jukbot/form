@@ -47,7 +47,7 @@ data class PrintRequest(
  * 2. LAN IPP 631 / Raw TCP 9100 (`LanA4Printer`, when `lanA4Host` is configured)
  * 3. Android `PrintManager` fallback (`onAndroidPrintManagerFallback`, if provided)
  */
-class ReportPrintCoordinator(
+internal class ReportPrintCoordinator(
     private val settingsProvider: () -> AppSettings,
     private val renderA4Pdf: (CanonicalScan, String?, List<CanonicalScan>, GuidanceResult, ReportViewMode, UnitSystem) -> ByteArray,
     private val renderThermal58mm: (CanonicalScan, String?, List<CanonicalScan>, GuidanceResult, ReportViewMode, UnitSystem) -> EscPosBandEncoder.EncodedJob,
@@ -64,24 +64,6 @@ class ReportPrintCoordinator(
     private val onAndroidPrintManagerFallback: ((jobTitle: String, pdfFile: File) -> Boolean)? = null,
 ) {
     private data class A4Attempt(val savedPath: String, val channel: String?, val errorTh: String?)
-
-    suspend fun renderA4PreviewBytes(
-        scan: CanonicalScan,
-        phoneNormalized: String?,
-        historyDesc: List<CanonicalScan>,
-        guidance: GuidanceResult,
-        viewMode: ReportViewMode = ReportViewMode.NORMAL,
-    ): ByteArray = withContext(Dispatchers.IO) {
-        val settings = settingsProvider()
-        renderA4Pdf(
-            scan,
-            phoneNormalized,
-            historyDesc,
-            guidance,
-            viewMode,
-            settings.unitSystem,
-        )
-    }
 
     suspend fun print(request: PrintRequest): PrintOutcome = withContext(Dispatchers.IO) {
         val settings = settingsProvider()

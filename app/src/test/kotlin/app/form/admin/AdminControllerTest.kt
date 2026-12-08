@@ -18,7 +18,7 @@ import app.form.model.ScanRepository
 import app.form.model.UserLookupResult
 import app.form.model.UserProfile
 import app.form.report.ReportFileManager
-import app.form.report.ReportPrintCoordinator
+import app.form.report.ReportPipeline
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -146,11 +146,12 @@ class AdminControllerTest {
         val printerDiag = FakePrinterDiag()
         val repo = StubRepo()
         val fileMgr = ReportFileManager(File(tmpDir, "reports"), File(tmpDir, "guest_tmp"))
-        val printCoord = ReportPrintCoordinator(
+        val pipeline = ReportPipeline(
             settingsProvider = { settings },
-            renderA4Pdf = { _, _, _, _, _, _ -> byteArrayOf(1, 2, 3) },
-            renderThermal58mm = { _, _, _, _, _, _ -> throw UnsupportedOperationException() },
-            savePdfArtifact = { id, bytes, guest -> fileMgr.writeReportPdf(id, bytes, guest) },
+            renderA4WithOptions = { _, _, _, _, _ -> byteArrayOf(1, 2, 3) },
+            renderThermalWithOptions = { _, _, _, _, _, _ -> throw UnsupportedOperationException() },
+            fileManager = fileMgr,
+            previewCacheDir = File(tmpDir, "preview"),
             usbA4Printer = object : app.form.hal.ReportPrinter {
                 override val name: String = "StubUSB"
                 override suspend fun isAvailable(): Boolean = false
@@ -162,8 +163,7 @@ class AdminControllerTest {
         val controller = AdminController(
             adminPinManager = AdminPinManager(FakePinStorage()),
             repository = repo,
-            printCoordinator = printCoord,
-            reportFileManager = fileMgr,
+            reportPipeline = pipeline,
             scaleDevice = scale,
             biaDevice = bia,
             printerDiagnostics = printerDiag,

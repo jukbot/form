@@ -39,7 +39,7 @@ import app.form.hal.scale.A70ScaleDevice
 import app.form.model.UnitFormatter
 import app.form.power.IdlePowerController
 import app.form.power.KioskSystemController
-import app.form.report.ReportPrintCoordinator
+import app.form.report.ReportPipeline
 import app.form.session.ScanSessionController
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
@@ -55,7 +55,7 @@ fun HardwareHarnessScreen(
     powerController: IdlePowerController,
     settings: AppSettings,
     sessionController: ScanSessionController,
-    printCoordinator: ReportPrintCoordinator,
+    reportPipeline: ReportPipeline,
     onRequestUsbPermission: () -> Unit,
     onSwitchToLeka: () -> Unit,
     music: MeasureMusic,
@@ -265,7 +265,7 @@ fun HardwareHarnessScreen(
 
                 HarnessTab.SESSION -> SessionDebugTab(
                     controller = sessionController,
-                    printCoordinator = printCoordinator,
+                    reportPipeline = reportPipeline,
                     powerController = powerController,
                     settings = settings,
                 )

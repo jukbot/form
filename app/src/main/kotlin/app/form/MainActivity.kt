@@ -67,7 +67,6 @@ import app.form.power.LockTaskController
 import app.form.power.LockTaskStatus
 import app.form.report.PdfFilePrintAdapter
 import app.form.report.ReportPipeline
-import app.form.report.ReportPrintCoordinator
 import app.form.session.ScanSessionController
 import app.form.session.SessionSoundEvent
 import app.form.theme.FormColors
@@ -107,7 +106,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var adminController: AdminController
     private lateinit var backupController: BackupTransferController
     private lateinit var reportPipeline: ReportPipeline
-    private lateinit var printCoordinator: ReportPrintCoordinator
 
     private var lastCrashLog by mutableStateOf<String?>(null)
     private val lockTaskStatusFlow = MutableStateFlow(LockTaskStatus())
@@ -182,7 +180,6 @@ class MainActivity : ComponentActivity() {
                 launchAndroidPrintManager(jobTitle, pdfFile)
             },
         )
-        printCoordinator = reportPipeline.printCoordinator
 
         sessionController = ScanSessionController(
             scaleDevice = container.scaleDevice,
@@ -221,7 +218,6 @@ class MainActivity : ComponentActivity() {
         kioskFlowController = app.form.session.KioskFlowController(
             sessionController = sessionController,
             repository = container.repository,
-            printCoordinator = printCoordinator,
             reportPipeline = reportPipeline,
             settingsProvider = { container.settingsStore.load() },
             scope = lifecycleScope,
@@ -233,9 +229,7 @@ class MainActivity : ComponentActivity() {
         adminController = AdminController(
             adminPinManager = container.adminPinManager,
             repository = container.repository,
-            printCoordinator = printCoordinator,
             reportPipeline = reportPipeline,
-            reportFileManager = container.reportFileManager,
             scaleDevice = container.scaleDevice,
             biaDevice = container.biaDevice,
             printerDiagnostics = DefaultAdminPrinterDiagnostics(
@@ -458,7 +452,7 @@ class MainActivity : ComponentActivity() {
                                             powerController = powerController,
                                             settings = settings,
                                             sessionController = sessionController,
-                                            printCoordinator = printCoordinator,
+                                            reportPipeline = reportPipeline,
                                             onRequestUsbPermission = { requestUsbPrinterPermission() },
                                             onSwitchToLeka = { switchToLekaCleanly() },
                                             music = container.music,

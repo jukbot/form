@@ -14,37 +14,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/**
- * Phase II seam for uploading generated A4 PDFs to Cloudflare R2 and returning a public/signed URL
- * for member QR handoff.
- */
-interface ReportCloudUploader {
-    suspend fun uploadA4Pdf(
-        scanUuid: String,
-        pdfFile: File,
-        settings: AppSettings,
-    ): Result<String>
-}
-
-object DisabledReportCloudUploader : ReportCloudUploader {
-    override suspend fun uploadA4Pdf(
-        scanUuid: String,
-        pdfFile: File,
-        settings: AppSettings,
-    ): Result<String> = Result.failure(
-        UnsupportedOperationException("Cloudflare R2 upload is not configured yet"),
-    )
-}
-
 data class PreviewPageResult(
     val rendered: RenderedPdfPage,
     val sourceLabel: String,
 )
 
 /**
- * Unified report pipeline collapsing metadata assembly, A4/58mm rendering, PDF artifact caching,
- * bitmap preview generation, printer dispatch, and the Phase II Cloudflare R2 upload seam
- * into one deep module (eliminates temp-file I/O in Compose UI and glue closures in DI).
+ * Deep unified reporting module owning metadata assembly, A4/58mm rendering, PDF artifact caching,
+ * bitmap preview generation, and printer dispatch behind one interface.
  */
 class ReportPipeline(
     private val settingsProvider: () -> AppSettings,
@@ -60,13 +37,12 @@ class ReportPipeline(
     private val pageRasterizer: suspend (File, Int) -> Result<RenderedPdfPage> = { file, pageIdx ->
         PdfPageBitmapRenderer.renderPage(file, pageIdx)
     },
-    private val cloudUploader: ReportCloudUploader = DisabledReportCloudUploader,
 ) {
     private val previewMutex = Mutex()
     private var cachedPreviewKey: String? = null
     private var cachedPreviewFile: File? = null
 
-    val printCoordinator: ReportPrintCoordinator = ReportPrintCoordinator(
+    private val printCoordinator: ReportPrintCoordinator = ReportPrintCoordinator(
         settingsProvider = settingsProvider,
         renderA4Pdf = { scan, phone, history, guidance, mode, unit ->
             renderA4WithOptions(scan, phone, history, guidance, buildOptions(unit, mode))
@@ -97,28 +73,6 @@ class ReportPipeline(
             bmhFirmwareVersion = firmwareVersionProvider()?.takeIf { it.isNotBlank() } ?: s.bmhFirmwareVersion,
             viewMode = viewMode,
         )
-    }
-
-    suspend fun renderA4Bytes(
-        scan: CanonicalScan,
-        phoneNormalized: String?,
-        historyDesc: List<CanonicalScan>,
-        guidance: GuidanceResult,
-        viewMode: ReportViewMode = ReportViewMode.NORMAL,
-    ): ByteArray = withContext(Dispatchers.IO) {
-        renderA4WithOptions(scan, phoneNormalized, historyDesc, guidance, buildOptions(viewMode = viewMode))
-    }
-
-    suspend fun exportA4Pdf(
-        scan: CanonicalScan,
-        phoneNormalized: String?,
-        historyDesc: List<CanonicalScan>,
-        guidance: GuidanceResult,
-        viewMode: ReportViewMode = ReportViewMode.NORMAL,
-        isGuest: Boolean = phoneNormalized == null,
-    ): File = withContext(Dispatchers.IO) {
-        val bytes = renderA4WithOptions(scan, phoneNormalized, historyDesc, guidance, buildOptions(viewMode = viewMode))
-        fileManager.writeReportPdf(scan.scanUuid, bytes, isGuest)
     }
 
     /**
@@ -187,27 +141,4 @@ class ReportPipeline(
     }
 
     suspend fun print(request: PrintRequest): PrintOutcome = printCoordinator.print(request)
-
-    // Phase II: Renders A4 PDF and dispatches it to the Cloudflare R2 uploader adapter.
-    suspend fun uploadA4ToCloud(
-        scan: CanonicalScan,
-        phoneNormalized: String?,
-        historyDesc: List<CanonicalScan>,
-        guidance: GuidanceResult,
-        viewMode: ReportViewMode = ReportViewMode.NORMAL,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        val settings = settingsProvider()
-        if (!settings.isCloudR2Connected) {
-            return@withContext Result.failure(IllegalStateException("Cloudflare R2 is not connected"))
-        }
-        val pdfFile = exportA4Pdf(
-            scan = scan,
-            phoneNormalized = phoneNormalized,
-            historyDesc = historyDesc,
-            guidance = guidance,
-            viewMode = viewMode,
-            isGuest = phoneNormalized == null,
-        )
-        cloudUploader.uploadA4Pdf(scan.scanUuid, pdfFile, settings)
-    }
 }
