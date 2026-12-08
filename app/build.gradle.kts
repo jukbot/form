@@ -24,7 +24,8 @@ android {
         versionCode = 3
         versionName = "1.0.1"
 
-        buildConfigField("long", "BUILD_TIME_MS", "${System.currentTimeMillis()}L")
+        val buildDayEpochMs = (System.currentTimeMillis() / 86_400_000L) * 86_400_000L
+        buildConfigField("long", "BUILD_TIME_MS", "${buildDayEpochMs}L")
 
         ndk {
             abiFilters += "arm64-v8a"

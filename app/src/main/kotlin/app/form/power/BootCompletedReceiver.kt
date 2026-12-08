@@ -29,7 +29,6 @@ class BootCompletedReceiver : BroadcastReceiver() {
     private companion object {
         val BOOT_ACTIONS = setOf(
             Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_LOCKED_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
         )
     }
