@@ -26,9 +26,10 @@ internal data class PersistedScanResult(
 )
 
 /**
- * Serializes local SQLCipher scan commits and guest/phone-rebind recalculations behind one
- * [Mutex] so concurrent commit triggers cannot double-write scans while [ScanSessionController]
- * retains sole ownership of [ScanSessionState].
+ * Serializes local SQLCipher scan commits ([commitPendingScan] and [commitGuestUpgrade]) behind
+ * one [Mutex] so concurrent triggers cannot double-write scans, and encapsulates phone-rebind
+ * profile lookup / chip recalculation ([rebindAndRecalculate], unlocked) while
+ * [ScanSessionController] retains sole ownership of [ScanSessionState].
  */
 internal class ScanPersistenceCoordinator(
     private val repository: ScanRepository,

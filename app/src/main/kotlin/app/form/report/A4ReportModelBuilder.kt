@@ -2,7 +2,6 @@ package app.form.report
 
 import app.form.admin.DeviceHardwareInfo
 import app.form.model.CanonicalScan
-import app.form.model.ClinicalBand
 import app.form.model.ExtendedBodyMetrics
 import app.form.model.Gender
 import app.form.model.GuidanceResult
@@ -14,7 +13,6 @@ import app.form.model.SegmentalSummary
 import app.form.model.SegmentalValues
 import app.form.model.UnitFormatter
 import app.form.model.UnitSystem
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
@@ -741,7 +739,4 @@ object A4ReportModelBuilder {
             pctNumberText = pctNum,
         )
     }
-
-    private fun ReportStatus.fromRange(value: Double?, low: Double?, high: Double?): ReportStatus =
-        ReportStatus.fromRange(value, low, high)
 }

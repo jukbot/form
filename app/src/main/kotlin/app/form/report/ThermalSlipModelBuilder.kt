@@ -10,7 +10,6 @@ import app.form.model.ScanMode
 import app.form.model.UnitFormatter
 import app.form.model.UnitSystem
 import app.form.session.ReportViewMode
-import java.util.Date
 import java.util.TimeZone
 
 object ThermalSlipModelBuilder {
@@ -188,7 +187,4 @@ object ThermalSlipModelBuilder {
             hardwareFooterText = hardwareFooter,
         )
     }
-
-    private fun ReportStatus.fromRange(value: Double?, low: Double?, high: Double?): ReportStatus =
-        ReportStatus.fromRange(value, low, high)
 }
