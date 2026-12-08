@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -39,6 +40,7 @@ import app.form.admin.PortOwnerApp
 import app.form.audio.LocalFormSound
 import app.form.model.UnitFormatter
 import app.form.power.BoardWatchdogStatus
+import app.form.power.KioskSystemController
 import app.form.power.LockTaskAvailability
 import app.form.power.LockTaskController
 import app.form.power.LockTaskStatus
@@ -71,6 +73,8 @@ fun AdminDeviceTab(
     var showTareConfirm by remember { mutableStateOf(false) }
     var showMcuRestartConfirm by remember { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val lekaInstalled = remember(context) { KioskSystemController.isLekaInstalled(context) }
     val deviceModel = remember { DeviceHardwareInfo.currentDeviceModel() }
     val manufacturer = remember { DeviceHardwareInfo.currentManufacturer() }
     val androidSummary = remember { DeviceHardwareInfo.currentAndroidSummary() }
@@ -122,10 +126,17 @@ fun AdminDeviceTab(
             settings = settings,
             switchingToForm = console.switchingToForm,
             lockTaskStatus = lockTaskStatus,
+            watchdogStatus = boardWatchdogStatus,
+            lekaInstalled = lekaInstalled,
             onSwitchToForm = { controller.switchToForm(hostIntents.onSwitchToForm) },
             onSwitchToLeka = hostIntents.onSwitchToLeka,
-            onToggleLockTask = { enabled ->
-                controller.updateSettings(settings.copy(lockTaskModeEnabled = enabled))
+            onToggleMaintenanceMode = { maintenanceOn ->
+                controller.updateSettings(
+                    settings.copy(
+                        lockTaskModeEnabled = !maintenanceOn,
+                        hardwareWatchdogEnabled = !maintenanceOn,
+                    ),
+                )
             },
             onExitToAndroid = hostIntents.onExitToAndroid,
             onOpenAndroidSettings = hostIntents.onOpenAndroidSettings,
@@ -142,15 +153,6 @@ fun AdminDeviceTab(
             onRtcSync = { controller.runRtcSync(isEn) },
             onRequestMcuRestart = { showMcuRestartConfirm = true },
             onOpenHardwareHarness = hostIntents.onOpenHardwareHarness,
-        )
-
-        AdminBoardWatchdogCard(
-            isEn = isEn,
-            settings = settings,
-            status = boardWatchdogStatus,
-            onToggle = { enabled ->
-                controller.updateSettings(settings.copy(hardwareWatchdogEnabled = enabled))
-            },
         )
 
         AdminPowerSaveCard(
@@ -577,17 +579,24 @@ private fun AdminPortHandoffCard(
     settings: AppSettings,
     switchingToForm: Boolean,
     lockTaskStatus: LockTaskStatus,
+    watchdogStatus: BoardWatchdogStatus,
+    lekaInstalled: Boolean,
     onSwitchToForm: () -> Unit,
     onSwitchToLeka: () -> Unit,
-    onToggleLockTask: (Boolean) -> Unit,
+    onToggleMaintenanceMode: (Boolean) -> Unit,
     onExitToAndroid: () -> Unit,
     onOpenAndroidSettings: () -> Unit,
 ) {
+    val isMaintenanceMode = !settings.hardwareWatchdogEnabled &&
+        (!lockTaskStatus.canControlLockTask || !settings.lockTaskModeEnabled)
+
     val lockBadgeText = when {
         lockTaskStatus.availability == LockTaskAvailability.OS_UNSUPPORTED ->
             if (isEn) "OS UNSUPPORTED" else "OS ไม่รองรับ"
         lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER ->
             if (isEn) "NEEDS DEVICE OWNER" else "ยังไม่ตั้ง Device Owner"
+        isMaintenanceMode ->
+            if (isEn) "MAINTENANCE" else "พักซ่อมบำรุง"
         lockTaskStatus.isActive ->
             if (isEn) "LOCKED" else "ล็อกอยู่"
         settings.preferredOwner != PortOwnerApp.FORM ->
@@ -597,12 +606,33 @@ private fun AdminPortHandoffCard(
     }
     val lockBadgeBg = when {
         lockTaskStatus.isActive -> FormColors.YellowPrimary
-        lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER -> FormColors.YellowSoft
+        isMaintenanceMode || lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER -> FormColors.YellowSoft
         else -> FormColors.CreamSoft
     }
     val lockBadgeColor = when {
         lockTaskStatus.isActive -> FormColors.SuccessGreen
         lockTaskStatus.availability == LockTaskAvailability.OS_UNSUPPORTED -> FormColors.InkMuted
+        else -> FormColors.CharcoalInk
+    }
+
+    val wdBadgeText = when {
+        isMaintenanceMode || !settings.hardwareWatchdogEnabled ->
+            if (isEn) "MAINTENANCE" else "พักซ่อมบำรุง"
+        !watchdogStatus.isReleaseBuild ->
+            if (isEn) "DEBUG STANDBY" else "รอโหมด RELEASE"
+        settings.preferredOwner != PortOwnerApp.FORM ->
+            if (isEn) "PAUSED (LEKA)" else "พักชั่วคราว (LEKA)"
+        watchdogStatus.isArmed ->
+            if (isEn) "ARMED (RELEASE)" else "ทำงานอยู่ (RELEASE)"
+        else -> "STANDBY"
+    }
+    val wdBadgeBg = when {
+        watchdogStatus.isArmed -> FormColors.YellowPrimary
+        isMaintenanceMode || (settings.hardwareWatchdogEnabled && !watchdogStatus.isReleaseBuild) -> FormColors.YellowSoft
+        else -> FormColors.CreamSoft
+    }
+    val wdBadgeColor = when {
+        watchdogStatus.isArmed -> FormColors.SuccessGreen
         else -> FormColors.CharcoalInk
     }
 
@@ -612,16 +642,26 @@ private fun AdminPortHandoffCard(
         borderStroke = BorderStroke(2.dp, FormColors.CharcoalInk),
     ) {
         Text(
-            text = if (isEn) "Kiosk Mode, LockTask & Serial Ports" else "โหมด Kiosk, LockTask & พอร์ตหลัก (FORM <-> LEKA)",
+            text = when {
+                lekaInstalled && isEn -> "Kiosk Mode, LockTask & Watchdog (FORM <-> LEKA)"
+                lekaInstalled -> "โหมด Kiosk, LockTask & Watchdog (FORM <-> LEKA)"
+                isEn -> "Kiosk Mode, LockTask & Watchdog"
+                else -> "โหมด Kiosk, LockTask & Watchdog"
+            },
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
             color = FormColors.CharcoalInk,
         )
         Text(
-            text = if (isEn) {
-                "Active Owner: ${settings.preferredOwner.name} · Setting FORM disables LEKA services, sets Default Launcher & auto-boot."
-            } else {
-                "เจ้าของปัจจุบัน: ${settings.preferredOwner.name} · ปุ่มใช้ FORM จะหยุดและปิด LEKA ตั้งเป็น Launcher หลัก และเปิดอัตโนมัติตอนเปิดเครื่อง"
+            text = when {
+                lekaInstalled && isEn ->
+                    "Active Owner: ${settings.preferredOwner.name} · Setting FORM disables LEKA services, sets Default Launcher & enables Kiosk Lock."
+                lekaInstalled ->
+                    "เจ้าของปัจจุบัน: ${settings.preferredOwner.name} · ปุ่มใช้ FORM จะหยุดและปิด LEKA ตั้งเป็น Launcher หลัก และเปิดล็อกหน้าจอ Kiosk"
+                isEn ->
+                    "Active Owner: ${settings.preferredOwner.name} · Sets FORM as permanent HOME Launcher & enables LockTask Kiosk Lock."
+                else ->
+                    "เจ้าของปัจจุบัน: ${settings.preferredOwner.name} · ปุ่มใช้ FORM จะตั้งเป็น HOME Launcher ถาวร และเปิดล็อกหน้าจอ Kiosk"
             },
             fontSize = 13.sp,
             color = FormColors.InkSecondary,
@@ -640,16 +680,29 @@ private fun AdminPortHandoffCard(
                 minHeight = 60.dp,
                 onClick = onSwitchToForm,
             )
-            FormSecondaryButton(
-                text = if (isEn) "Switch LEKA" else "สลับไป LEKA",
-                enabled = !switchingToForm,
-                modifier = Modifier.weight(0.9f),
-                minHeight = 60.dp,
-                onClick = onSwitchToLeka,
-            )
+            if (lekaInstalled) {
+                FormSecondaryButton(
+                    text = if (isEn) "Switch LEKA" else "สลับไป LEKA",
+                    enabled = !switchingToForm,
+                    modifier = Modifier.weight(0.9f),
+                    minHeight = 60.dp,
+                    onClick = onSwitchToLeka,
+                )
+            }
         }
 
         HorizontalDivider(color = FormColors.YellowBorder, modifier = Modifier.padding(vertical = 4.dp))
+
+        AdminSwitchRow(
+            title = if (isEn) "Maintenance Mode" else "โหมดซ่อมบำรุง (Maintenance Mode)",
+            subtitle = if (isEn) {
+                "Pauses LockTask Kiosk Lock and Freeze Watchdog together for safe servicing, updates, or ADB testing"
+            } else {
+                "พักทั้ง LockTask และ Watchdog พร้อมกัน เพื่อซ่อมบำรุง อัปเดตแอป หรือตั้งค่าเครื่องได้อย่างปลอดภัย"
+            },
+            checked = isMaintenanceMode,
+            onCheckedChange = onToggleMaintenanceMode,
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -657,15 +710,15 @@ private fun AdminPortHandoffCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = if (isEn) "Android LockTask Mode" else "Android LockTask Mode (ล็อกหน้า Kiosk)",
-                fontSize = 16.sp,
+                text = if (isEn) "Android LockTask" else "Android LockTask (ล็อกหน้าตู้)",
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = FormColors.CharcoalInk,
                 modifier = Modifier.weight(1f),
             )
             Text(
                 text = lockBadgeText,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = lockBadgeColor,
                 modifier = Modifier
@@ -675,47 +728,35 @@ private fun AdminPortHandoffCard(
             )
         }
 
-        AdminSwitchRow(
-            title = if (isEn) "Enable LockTask Kiosk Lock" else "เปิดใช้งาน LockTask ล็อกหน้าจอ",
-            subtitle = if (isEn) {
-                "Standard AOSP/LineageOS/Emteria kiosk lock · hides Home, Recents & Status Bar without root"
-            } else {
-                "ล็อกตู้มาตรฐาน Android (AOSP / LineageOS / Emteria) · ซ่อนปุ่ม Home, Recents และแถบสถานะโดยไม่ต้อง Root"
-            },
-            checked = lockTaskStatus.canControlLockTask && settings.lockTaskModeEnabled,
-            enabled = lockTaskStatus.canControlLockTask,
-            onCheckedChange = onToggleLockTask,
-        )
-
         val lockDetailText = when (lockTaskStatus.availability) {
             LockTaskAvailability.OS_UNSUPPORTED -> if (isEn) {
-                "OS check: Not supported on this ROM (missing android.software.device_admin / DevicePolicyManager). FORM will continue using Default Launcher + Immersive mode."
+                "OS check: Not supported on this ROM (missing device_admin). Using Launcher + Immersive mode."
             } else {
-                "ตรวจ OS แล้ว: ROM นี้ไม่รองรับ Device Admin / LockTask Mode (ไม่มี android.software.device_admin) — ระบบจะใช้ Default Launcher + โหมดเต็มจอแทน"
+                "ตรวจ OS แล้ว: ROM นี้ไม่รองรับ Device Admin / LockTask — ใช้ Default Launcher + โหมดเต็มจอแทน"
             }
             LockTaskAvailability.NEEDS_DEVICE_OWNER -> if (isEn) {
-                "OS check: Supported (API ${lockTaskStatus.apiLevel}), but FORM is not provisioned as Device Owner yet. Run once on a clean device:"
+                "OS check: Supported (API ${lockTaskStatus.apiLevel}), needs one-time Device Owner provisioning:"
             } else {
-                "ตรวจ OS แล้ว: รองรับ (API ${lockTaskStatus.apiLevel}) แต่ยังไม่ได้ตั้ง FORM เป็น Device Owner — รันคำสั่งนี้ครั้งเดียวตอนเตรียมเครื่อง:"
+                "ตรวจ OS แล้ว: รองรับ (API ${lockTaskStatus.apiLevel}) แต่ยังไม่ได้ตั้ง Device Owner — รันคำสั่งนี้ครั้งเดียว:"
             }
             LockTaskAvailability.READY -> if (lockTaskStatus.isActive) {
                 if (isEn) {
-                    "OS check: Supported & Locked · Automatically pauses when opening Android Settings, Backup picker, Print, or switching to LEKA."
+                    "Locked · Auto-pauses when opening Android Settings, Backup picker, or Print."
                 } else {
-                    "ตรวจ OS แล้ว: รองรับและล็อกอยู่ · ระบบจะพักการล็อกให้อัตโนมัติเมื่อเปิด Android Settings, สำรองข้อมูล, พิมพ์ หรือสลับไป LEKA"
+                    "ล็อกอยู่ · พักการล็อกให้อัตโนมัติเมื่อเปิด Android Settings, สำรองข้อมูล หรือพิมพ์"
                 }
             } else {
                 if (isEn) {
-                    "OS check: Supported (Device Owner ready) · LockTask is currently OFF. Toggle ON to lock the kiosk screen."
+                    "Device Owner ready · Turn OFF Maintenance Mode above to engage Kiosk Lock."
                 } else {
-                    "ตรวจ OS แล้ว: รองรับ (พร้อมใช้งานในสิทธิ์ Device Owner) · ตอนนี้ปิดอยู่ เปิดสวิตช์ด้านบนเพื่อล็อกหน้าตู้"
+                    "พร้อมใช้งาน (Device Owner) · ปิดโหมดซ่อมบำรุงด้านบนเพื่อล็อกหน้าตู้"
                 }
             }
         }
         Text(
             text = lockDetailText,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
             color = FormColors.InkMuted,
         )
 
@@ -733,6 +774,70 @@ private fun AdminPortHandoffCard(
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
         }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = if (isEn) "Android Freeze Watchdog" else "Watchdog มาตรฐาน Android",
+                fontSize = 14.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = wdBadgeText,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = wdBadgeColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(wdBadgeBg)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+
+        val recoveryLabel = when (watchdogStatus.recoveryMode) {
+            WatchdogRecoveryMode.DEVICE_OWNER_REBOOT ->
+                if (isEn) "Device Owner Reboot" else "รีบูตเครื่อง (Device Owner)"
+            WatchdogRecoveryMode.PROCESS_RESTART ->
+                if (isEn) "App Restart + HOME" else "รีสตาร์ตแอป + HOME"
+        }
+        val kernelLabel = if (watchdogStatus.kernelWatchdogPresent) {
+            if (isEn) "/dev/watchdog OK" else "พบ /dev/watchdog"
+        } else {
+            if (isEn) "no /dev/watchdog" else "ไม่พบ /dev/watchdog"
+        }
+        val wdDetailText = when {
+            isMaintenanceMode || !settings.hardwareWatchdogEnabled -> if (isEn) {
+                "Paused for maintenance · Recovery: $recoveryLabel · Kernel: $kernelLabel."
+            } else {
+                "พักการทำงานชั่วคราว (โหมดซ่อมบำรุง) · กู้คืน: $recoveryLabel · $kernelLabel"
+            }
+            !watchdogStatus.isReleaseBuild -> if (isEn) {
+                "Debug build standby (never reboots during ADB) · Recovery: $recoveryLabel · $kernelLabel."
+            } else {
+                "โหมด Debug พักอัตโนมัติ (ไม่รบกวน ADB) · กู้คืน: $recoveryLabel · $kernelLabel"
+            }
+            watchdogStatus.isArmed -> if (isEn) {
+                "UI ping every 5s (ok: ${watchdogStatus.feedCount}, freeze >30s) · $recoveryLabel · $kernelLabel."
+            } else {
+                "เช็ก UI ทุก 5 วิ (ปกติ: ${watchdogStatus.feedCount}, ค้าง >30 วิ) · $recoveryLabel · $kernelLabel"
+            }
+            else -> if (isEn) {
+                "Auto-paused in background · Recovery: $recoveryLabel · $kernelLabel."
+            } else {
+                "พักอัตโนมัติเมื่ออยู่เบื้องหลัง · กู้คืน: $recoveryLabel · $kernelLabel"
+            }
+        }
+        Text(
+            text = wdDetailText,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            color = FormColors.InkMuted,
+        )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FormSecondaryButton(
@@ -842,104 +947,6 @@ private fun AdminScaleBiaCommandsCard(
             modifier = Modifier.fillMaxWidth(),
             minHeight = 54.dp,
             onClick = onOpenHardwareHarness,
-        )
-    }
-}
-
-@Composable
-private fun AdminBoardWatchdogCard(
-    isEn: Boolean,
-    settings: AppSettings,
-    status: BoardWatchdogStatus,
-    onToggle: (Boolean) -> Unit,
-) {
-    val badgeText = when {
-        !settings.hardwareWatchdogEnabled -> "OFF"
-        !status.isReleaseBuild -> if (isEn) "DEBUG STANDBY" else "รอโหมด RELEASE"
-        settings.preferredOwner != PortOwnerApp.FORM -> if (isEn) "PAUSED (LEKA)" else "พักชั่วคราว (LEKA)"
-        status.isArmed -> if (isEn) "ARMED (RELEASE)" else "ทำงานอยู่ (RELEASE)"
-        else -> "STANDBY"
-    }
-    val badgeBg = when {
-        status.isArmed -> FormColors.YellowPrimary
-        settings.hardwareWatchdogEnabled && !status.isReleaseBuild -> FormColors.YellowSoft
-        else -> FormColors.CreamSoft
-    }
-    val badgeTextColor = when {
-        status.isArmed -> FormColors.SuccessGreen
-        else -> FormColors.CharcoalInk
-    }
-
-    FormSurfaceCard(cornerRadius = 22.dp, padding = PaddingValues(18.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = if (isEn) "Android Kiosk Watchdog" else "Watchdog มาตรฐาน Android (กันแอป/เครื่องค้าง)",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = FormColors.CharcoalInk,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = badgeText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = badgeTextColor,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(badgeBg)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
-
-        AdminSwitchRow(
-            title = if (isEn) "Enable Freeze Watchdog" else "เปิดใช้งาน Watchdog ตรวจจับแอปค้าง",
-            subtitle = if (isEn) {
-                "Vendor-neutral (AOSP / LineageOS / Emteria / ZC) · pings UI thread every 5s, recovers after 30s freeze (Release only)"
-            } else {
-                "มาตรฐาน Android ไม่ผูกติดยี่ห้อบอร์ด · เช็ก UI ทุก 5 วิ และกู้คืนอัตโนมัติเมื่อค้างเกิน 30 วิ (ทำงานเฉพาะโหมด Release)"
-            },
-            checked = settings.hardwareWatchdogEnabled,
-            onCheckedChange = onToggle,
-        )
-
-        val recoveryLabel = when (status.recoveryMode) {
-            WatchdogRecoveryMode.DEVICE_OWNER_REBOOT ->
-                if (isEn) "Device Owner Reboot" else "รีบูตเครื่องผ่าน Device Owner"
-            WatchdogRecoveryMode.PROCESS_RESTART ->
-                if (isEn) "App Restart + HOME Launcher" else "รีสตาร์ตแอป + HOME Launcher"
-        }
-        val kernelLabel = if (status.kernelWatchdogPresent) {
-            if (isEn) "/dev/watchdog detected" else "พบ /dev/watchdog ในเคอร์เนล"
-        } else {
-            if (isEn) "/dev/watchdog not exposed" else "ไม่พบ /dev/watchdog"
-        }
-
-        val detailText = when {
-            !status.isReleaseBuild -> if (isEn) {
-                "Debug build — watchdog recovery is safety-disabled so ADB debugging never triggers reboots. Recovery mode: $recoveryLabel · Kernel: $kernelLabel."
-            } else {
-                "ตอนนี้เป็น Debug build — พักการกู้คืนอัตโนมัติเพื่อไม่ให้รบกวนการพัฒนา/ADB · โหมดกู้คืน: $recoveryLabel · เคอร์เนล: $kernelLabel"
-            }
-            status.isArmed -> if (isEn) {
-                "Active on Release build · UI heartbeat OK (pings: ${status.feedCount}) · Recovery: $recoveryLabel · Kernel: $kernelLabel."
-            } else {
-                "ทำงานอยู่บน Release build · UI ตอบสนองปกติ (จำนวนครั้ง: ${status.feedCount}) · โหมดกู้คืน: $recoveryLabel · เคอร์เนล: $kernelLabel"
-            }
-            else -> if (isEn) {
-                "Freeze watchdog is paused. Enable to protect unattended kiosks · Recovery: $recoveryLabel · Kernel: $kernelLabel."
-            } else {
-                "ปิด Watchdog ชั่วคราว — เปิดไว้เมื่อตั้งตู้ใช้งานจริง · โหมดกู้คืน: $recoveryLabel · เคอร์เนล: $kernelLabel"
-            }
-        }
-        Text(
-            text = detailText,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
-            color = FormColors.InkMuted,
         )
     }
 }

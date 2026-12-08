@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.form.admin.AppSettings
 import app.form.audio.MeasureMusic
@@ -37,6 +38,7 @@ import app.form.hal.printer.UsbIppA4Printer
 import app.form.hal.scale.A70ScaleDevice
 import app.form.model.UnitFormatter
 import app.form.power.IdlePowerController
+import app.form.power.KioskSystemController
 import app.form.report.ReportPrintCoordinator
 import app.form.session.ScanSessionController
 import kotlinx.coroutines.Job
@@ -169,11 +171,14 @@ fun HardwareHarnessScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(
-                    onClick = onSwitchToLeka,
-                    colors = harnessOutlinedButtonColors(),
-                ) {
-                    Text("Switch to LEKA")
+                val harnessContext = LocalContext.current
+                if (remember(harnessContext) { KioskSystemController.isLekaInstalled(harnessContext) }) {
+                    OutlinedButton(
+                        onClick = onSwitchToLeka,
+                        colors = harnessOutlinedButtonColors(),
+                    ) {
+                        Text("Switch to LEKA")
+                    }
                 }
             }
 

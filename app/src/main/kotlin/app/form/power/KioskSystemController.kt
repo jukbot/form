@@ -62,6 +62,10 @@ object KioskSystemController {
         }
     }
 
+    fun isLekaInstalled(context: Context): Boolean = runCatching {
+        context.applicationContext.packageManager.getPackageInfo(FormAppContainer.LEKA_PACKAGE, 0) != null
+    }.getOrDefault(false)
+
     internal fun installedLekaPackages(context: Context?): List<String> {
         val pm = context?.applicationContext?.packageManager ?: return emptyList()
         return LEKA_PACKAGES.filter { pkg ->
