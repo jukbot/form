@@ -4,7 +4,7 @@
 
 - **Application ID:** `app.form.kiosk` (`versionCode` `4`, `versionName` `1.0.2`)
 - **Main Activity:** `app.form.kiosk/app.form.MainActivity` — แนวตั้ง, โหมด `HOME` launcher, Android LockTask Mode (`DevicePolicyManager`), USB Host และป้องกัน Activity recreate เมื่อเสียบ/ถอด USB (`android:configChanges`)
-- **Target & Packaging:** `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1`, ABI `arm64-v8a` เท่านั้น, ภาษา `th` และ `en`, ขนาด Release APK **`6.45 MiB` (`6.77 MB`)** รวมเสียงบรรยาย 42 ไฟล์แล้ว
+- **Target & Packaging:** `minSdk 30` (Android 11), `targetSdk 35`, `compileSdk 37.1`, ABI `arm64-v8a` เท่านั้น, ภาษา `th` และ `en`, ขนาด Release APK **`9.13 MiB` (`9.57 MB`)** (ไม่บีบอัด DEX/JNI เพื่อ zero-copy `mmap` รวมเสียงบรรยาย 42 ไฟล์แล้ว)
 - **Codebase & Quality:** 115 ไฟล์ Kotlin (`~31.5K LOC`, ไม่มีไฟล์ใดทั้งโปรเจกต์เกิน `922` บรรทัด และไม่มีไฟล์ UI เกิน `858` บรรทัด), Unit Tests ผ่านครบ **`115/115`** (`:core-model` 10 · `:core-hal` 23 · `:app` 82)
 - **Audio & Voice-Over:** เสียงบรรยาย 2 ภาษา ไทย/อังกฤษ (21 คลิปต่อภาษา, AAC M4A คุณภาพสูงสุด True VBR `q=127`) แยกช่องเล่นซ้อนกับเสียง BGM, Alert, Feedback และ Effect ได้ เปิด/ปิดและทดสอบได้ในหน้า Admin
 - **Admin PIN เริ่มต้น:** `0000` (เปลี่ยนเป็น 4–8 หลักได้ในหน้าตั้งค่า, แตะโลโก้ FORM 6 ครั้งภายใน 3 วินาทีเพื่อเข้าหน้า Admin)
@@ -132,7 +132,7 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 
 บิลด์ Release ปรับแต่งให้เล็กและลื่นสำหรับ Kiosk โดยเฉพาะ:
 - เปิด R8 minification (`isMinifyEnabled = true`) + resource shrinking (`isShrinkResources = true`)
-- บีบอัด `classes.dex` และ `jniLibs` (`useLegacyPackaging = true`) เพื่อลดขนาดไฟล์ `.apk` สำหรับแจกจ่ายโดยตรง
+- ไม่บีบอัด `classes.dex` และ `jniLibs` (`useLegacyPackaging = false`) เพื่อให้ Android 11+ ทำ zero-copy `mmap` ตรงจาก APK (เปิดแอปไวขึ้นและลด dirty RAM) พร้อมเปิด `android:largeHeap="true"` (เพดาน heap 512 MB ลด GC pause ช่วงเรนเดอร์ PDF/Compose)
 - ปิด Compose `includeSourceInformation` และ `includeTraceMarkers` เพื่อลดขนาด DEX และ overhead ตอน recompose
 - ตัด `Log.v` / `Log.d` และ `Intrinsics.checkNotNull*` ใน Release ผ่าน `proguard-rules.pro` (เก็บ `Log.i` / `Log.w` / `Log.e` ไว้ดูปัญหาหน้างาน)
 

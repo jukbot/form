@@ -77,11 +77,12 @@ android {
     }
 
     packaging {
+        // Keep DEX and native .so uncompressed for zero-copy mmap on Android 11+ (faster cold-start & lower dirty RAM).
         dex {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         jniLibs {
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
         resources {
             excludes += listOf(
