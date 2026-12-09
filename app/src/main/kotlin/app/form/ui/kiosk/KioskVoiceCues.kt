@@ -25,7 +25,7 @@ internal fun resolveKioskVoiceCue(state: ScanSessionState, flow: KioskFlowState)
             StandbyRoute.HOME,
             StandbyRoute.HISTORY_VIEW,
             StandbyRoute.HISTORY_DETAIL -> null
-            StandbyRoute.HISTORY_PHONE -> VoiceCue.ENTER_PHONE
+            StandbyRoute.HISTORY_PHONE -> VoiceCue.ENTER_PHONE_TO_VIEW_HISTORY
         }
         SessionStage.IDENTIFY -> if (state.lookupResult != null) VoiceCue.CONFIRM_MEMBER else VoiceCue.ENTER_PHONE
         SessionStage.PROFILE_INPUT -> VoiceCue.ENTER_PROFILE

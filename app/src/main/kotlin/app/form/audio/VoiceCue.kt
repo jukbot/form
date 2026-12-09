@@ -10,6 +10,10 @@ import app.form.model.KioskErrorCode
  */
 enum class VoiceCue(@RawRes val thRes: Int, @RawRes val enRes: Int) {
     ENTER_PHONE(R.raw.vo_enter_phone_th, R.raw.vo_enter_phone_en),
+    ENTER_PHONE_TO_VIEW_HISTORY(
+        R.raw.vo_enter_phone_to_view_history_th,
+        R.raw.vo_enter_phone_to_view_history_en,
+    ),
     CONFIRM_MEMBER(R.raw.vo_confirm_member_th, R.raw.vo_confirm_member_en),
     ENTER_PROFILE(R.raw.vo_enter_profile_th, R.raw.vo_enter_profile_en),
     WEIGH_START(R.raw.vo_weigh_start_th, R.raw.vo_weigh_start_en),

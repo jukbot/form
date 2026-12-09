@@ -16,8 +16,8 @@ import org.junit.jupiter.api.Test
 class KioskVoiceCueTest {
 
     @Test
-    fun `VoiceCue defines all 21 pre-recorded TH and EN clips`() {
-        assertEquals(21, VoiceCue.entries.size)
+    fun `VoiceCue defines all 22 pre-recorded TH and EN clips`() {
+        assertEquals(22, VoiceCue.entries.size)
         VoiceCue.entries.forEach { cue ->
             assert(cue.thRes != 0)
             assert(cue.enRes != 0)
@@ -50,6 +50,13 @@ class KioskVoiceCueTest {
             resolveKioskVoiceCue(
                 ScanSessionState(stage = SessionStage.STANDBY),
                 KioskFlowState(standbyRoute = StandbyRoute.HOME),
+            ),
+        )
+        assertEquals(
+            VoiceCue.ENTER_PHONE_TO_VIEW_HISTORY,
+            resolveKioskVoiceCue(
+                ScanSessionState(stage = SessionStage.STANDBY),
+                KioskFlowState(standbyRoute = StandbyRoute.HISTORY_PHONE),
             ),
         )
         assertEquals(
