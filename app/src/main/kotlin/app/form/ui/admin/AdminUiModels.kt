@@ -6,6 +6,9 @@ import app.form.model.CanonicalScan
 import app.form.model.PhoneNormalizer
 import app.form.model.ScanRepository
 import app.form.model.UserProfile
+import app.form.power.DeviceOwnerProvisionOutcome
+import app.form.power.DeviceOwnerProvisionResult
+import app.form.power.LockTaskStatus
 import app.form.power.PowerTier
 import app.form.ui.kit.FormIcons
 
@@ -44,6 +47,10 @@ data class AdminHostIntents(
     val onTestAudioPulse: suspend (Boolean) -> Unit = {},
     val onForcePowerTier: (PowerTier, String) -> Unit = { _, _ -> },
     val onWakeDisplay: (String) -> Unit = {},
+    val onRequestDeviceOwner: suspend () -> DeviceOwnerProvisionResult = {
+        DeviceOwnerProvisionResult(DeviceOwnerProvisionOutcome.NO_ROOT)
+    },
+    val onRefreshLockTaskStatus: () -> LockTaskStatus = { LockTaskStatus() },
 )
 
 data class AdminScanRow(

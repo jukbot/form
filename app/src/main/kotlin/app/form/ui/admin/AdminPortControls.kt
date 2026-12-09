@@ -1,5 +1,7 @@
 package app.form.ui.admin
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +21,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +39,8 @@ import app.form.admin.PortOwnerApp
 import app.form.audio.LocalFormSound
 import app.form.model.UnitFormatter
 import app.form.power.BoardWatchdogStatus
+import app.form.power.DeviceOwnerProvisionOutcome
+import app.form.power.DeviceOwnerProvisionResult
 import app.form.power.LockTaskAvailability
 import app.form.power.LockTaskController
 import app.form.power.LockTaskStatus
@@ -47,6 +53,7 @@ import app.form.ui.kit.FormSurfaceCard
 import app.form.ui.kit.FormWarningBanner
 import app.form.ui.kit.formOutlinedFieldColors
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun AdminPortHealthCard(
@@ -213,7 +220,15 @@ internal fun AdminPortHandoffCard(
     onToggleMaintenanceMode: (Boolean) -> Unit,
     onExitToAndroid: () -> Unit,
     onOpenAndroidSettings: () -> Unit,
+    onRequestDeviceOwner: suspend () -> DeviceOwnerProvisionResult = {
+        DeviceOwnerProvisionResult(DeviceOwnerProvisionOutcome.NO_ROOT)
+    },
+    onRefreshLockTaskStatus: () -> LockTaskStatus = { LockTaskStatus() },
 ) {
+    val scope = rememberCoroutineScope()
+    var requestingDeviceOwner by remember { mutableStateOf(false) }
+    var adbModalResult by remember { mutableStateOf<DeviceOwnerProvisionResult?>(null) }
+    var lockTaskNotice by remember { mutableStateOf<String?>(null) }
     val isMaintenanceMode = !settings.hardwareWatchdogEnabled &&
         (!lockTaskStatus.canControlLockTask || !settings.lockTaskModeEnabled)
 
@@ -270,10 +285,10 @@ internal fun AdminPortHandoffCard(
     ) {
         Text(
             text = when {
-                lekaInstalled && isEn -> "Kiosk Mode, LockTask & Watchdog (FORM <-> LEKA)"
-                lekaInstalled -> "โหมด Kiosk, LockTask & Watchdog (FORM <-> LEKA)"
-                isEn -> "Kiosk Mode, LockTask & Watchdog"
-                else -> "โหมด Kiosk, LockTask & Watchdog"
+                lekaInstalled && isEn -> "Kiosk Lock & Auto-Recovery (FORM <-> LEKA)"
+                lekaInstalled -> "ระบบล็อกหน้าตู้และการกู้คืน (FORM <-> LEKA)"
+                isEn -> "Kiosk Lock & Auto-Recovery"
+                else -> "ระบบล็อกหน้าตู้และการกู้คืน"
             },
             fontSize = 19.sp,
             fontWeight = FontWeight.Bold,
@@ -282,13 +297,13 @@ internal fun AdminPortHandoffCard(
         Text(
             text = when {
                 lekaInstalled && isEn ->
-                    "Active Owner: ${settings.preferredOwner.name} · Setting FORM disables LEKA services, sets Default Launcher & enables Kiosk Lock."
+                    "Active Primary App: ${settings.preferredOwner.name} · Setting FORM stops LEKA, sets the home screen & enables Kiosk Screen Lock."
                 lekaInstalled ->
-                    "เจ้าของปัจจุบัน: ${settings.preferredOwner.name} · ปุ่มใช้ FORM จะหยุดและปิด LEKA ตั้งเป็น Launcher หลัก และเปิดล็อกหน้าจอ Kiosk"
+                    "แอปหลักปัจจุบัน: ${settings.preferredOwner.name} · ปุ่มใช้ FORM จะหยุด LEKA ตั้งเป็นหน้าจอหลัก และเปิดล็อกหน้าจอตู้"
                 isEn ->
-                    "Active Owner: ${settings.preferredOwner.name} · Sets FORM as permanent HOME Launcher & enables LockTask Kiosk Lock."
+                    "Active Primary App: ${settings.preferredOwner.name} · Sets FORM as the permanent home screen and locks the kiosk screen."
                 else ->
-                    "เจ้าของปัจจุบัน: ${settings.preferredOwner.name} · ปุ่มใช้ FORM จะตั้งเป็น HOME Launcher ถาวร และเปิดล็อกหน้าจอ Kiosk"
+                    "แอปหลักปัจจุบัน: ${settings.preferredOwner.name} · ตั้ง FORM เป็นหน้าจอหลักถาวรและล็อกหน้าจอไม่ให้ผู้ใช้ออกจากแอป"
             },
             fontSize = 13.sp,
             color = FormColors.InkSecondary,
@@ -323,9 +338,9 @@ internal fun AdminPortHandoffCard(
         AdminSwitchRow(
             title = if (isEn) "Maintenance Mode" else "โหมดซ่อมบำรุง (Maintenance Mode)",
             subtitle = if (isEn) {
-                "Pauses LockTask Kiosk Lock and Freeze Watchdog together for safe servicing, updates, or ADB testing"
+                "Temporarily pauses Kiosk Screen Lock and Freeze Auto-Recovery for safe servicing, updates, or setup"
             } else {
-                "พักทั้ง LockTask และ Watchdog พร้อมกัน เพื่อซ่อมบำรุง อัปเดตแอป หรือตั้งค่าเครื่องได้อย่างปลอดภัย"
+                "พักการล็อกหน้าจอและระบบกู้คืนเมื่อค้างชั่วคราว เพื่อให้ซ่อมบำรุง อัปเดตแอป หรือตั้งค่าเครื่องได้อย่างปลอดภัย"
             },
             checked = isMaintenanceMode,
             onCheckedChange = onToggleMaintenanceMode,
@@ -337,7 +352,7 @@ internal fun AdminPortHandoffCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = if (isEn) "Android LockTask" else "Android LockTask (ล็อกหน้าตู้)",
+                text = if (isEn) "Kiosk Screen Lock" else "ล็อกหน้าจอตู้ (Kiosk Lock)",
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = FormColors.CharcoalInk,
@@ -357,26 +372,26 @@ internal fun AdminPortHandoffCard(
 
         val lockDetailText = when (lockTaskStatus.availability) {
             LockTaskAvailability.OS_UNSUPPORTED -> if (isEn) {
-                "OS check: Not supported on this ROM (missing device_admin). Using Launcher + Immersive mode."
+                "System-level kiosk lock is not supported on this ROM — using full-screen home launcher instead."
             } else {
-                "ตรวจ OS แล้ว: ROM นี้ไม่รองรับ Device Admin / LockTask — ใช้ Default Launcher + โหมดเต็มจอแทน"
+                "เครื่องนี้ไม่รองรับการล็อกหน้าจอระดับระบบ — จะใช้โหมดเต็มจอและตั้งเป็นหน้าจอหลักแทน"
             }
             LockTaskAvailability.NEEDS_DEVICE_OWNER -> if (isEn) {
-                "OS check: Supported (API ${lockTaskStatus.apiLevel}), needs one-time Device Owner provisioning:"
+                "Supported on this device (API ${lockTaskStatus.apiLevel}), but Device Owner permission is not granted yet. Tap Request below or refresh after ADB."
             } else {
-                "ตรวจ OS แล้ว: รองรับ (API ${lockTaskStatus.apiLevel}) แต่ยังไม่ได้ตั้ง Device Owner — รันคำสั่งนี้ครั้งเดียว:"
+                "เครื่องนี้รองรับการล็อกหน้าจอ (API ${lockTaskStatus.apiLevel}) แต่ยังไม่ได้รับสิทธิ์ควบคุมเครื่อง (Device Owner) — กดขอสิทธิ์ด้านล่าง หรือรีเฟรชหลังรัน ADB"
             }
             LockTaskAvailability.READY -> if (lockTaskStatus.isActive) {
                 if (isEn) {
-                    "Locked · Auto-pauses when opening Android Settings, Backup picker, or Print."
+                    "Screen locked · Automatically pauses when opening Android Settings, Backup picker, or Print."
                 } else {
-                    "ล็อกอยู่ · พักการล็อกให้อัตโนมัติเมื่อเปิด Android Settings, สำรองข้อมูล หรือพิมพ์"
+                    "ล็อกหน้าจออยู่ · จะปลดล็อกชั่วคราวให้อัตโนมัติเมื่อเปิดตั้งค่า Android, สำรองข้อมูล หรือพิมพ์"
                 }
             } else {
                 if (isEn) {
-                    "Device Owner ready · Turn OFF Maintenance Mode above to engage Kiosk Lock."
+                    "Ready to lock · Turn OFF Maintenance Mode above to engage Kiosk Screen Lock."
                 } else {
-                    "พร้อมใช้งาน (Device Owner) · ปิดโหมดซ่อมบำรุงด้านบนเพื่อล็อกหน้าตู้"
+                    "พร้อมล็อกหน้าจอแล้ว · ปิดโหมดซ่อมบำรุงด้านบนเพื่อเริ่มล็อกหน้าตู้"
                 }
             }
         }
@@ -388,17 +403,139 @@ internal fun AdminPortHandoffCard(
         )
 
         if (lockTaskStatus.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FormPrimaryButton(
+                    text = when {
+                        requestingDeviceOwner && isEn -> "Requesting..."
+                        requestingDeviceOwner -> "กำลังขอสิทธิ์..."
+                        isEn -> "Request Device Owner"
+                        else -> "ขอสิทธิ์ Device Owner"
+                    },
+                    icon = FormIcons.Shield,
+                    enabled = !requestingDeviceOwner,
+                    loading = requestingDeviceOwner,
+                    modifier = Modifier.weight(1.35f),
+                    minHeight = 52.dp,
+                    fontSize = 15.sp,
+                    iconSize = 20.dp,
+                    onClick = {
+                        if (requestingDeviceOwner) return@FormPrimaryButton
+                        requestingDeviceOwner = true
+                        lockTaskNotice = null
+                        scope.launch {
+                            val result = onRequestDeviceOwner()
+                            requestingDeviceOwner = false
+                            if (result.outcome == DeviceOwnerProvisionOutcome.PROVISIONED) {
+                                lockTaskNotice = if (isEn) {
+                                    "Device Owner permission granted."
+                                } else {
+                                    "ตั้งสิทธิ์ Device Owner สำเร็จแล้ว"
+                                }
+                            } else {
+                                adbModalResult = result
+                            }
+                        }
+                    },
+                )
+                FormSecondaryButton(
+                    text = if (isEn) "Refresh" else "รีเฟรชสถานะ",
+                    icon = FormIcons.Reset,
+                    enabled = !requestingDeviceOwner,
+                    modifier = Modifier.weight(0.95f),
+                    minHeight = 52.dp,
+                    fontSize = 15.sp,
+                    iconSize = 20.dp,
+                    onClick = {
+                        val updated = onRefreshLockTaskStatus()
+                        lockTaskNotice = when (updated.availability) {
+                            LockTaskAvailability.READY -> if (isEn) {
+                                "Status refreshed: Device Owner is ready."
+                            } else {
+                                "รีเฟรชแล้ว: พร้อมใช้งาน (Device Owner)"
+                            }
+                            LockTaskAvailability.NEEDS_DEVICE_OWNER -> if (isEn) {
+                                "Status refreshed: Device Owner is not set yet."
+                            } else {
+                                "รีเฟรชแล้ว: ยังไม่ได้ตั้ง Device Owner"
+                            }
+                            LockTaskAvailability.OS_UNSUPPORTED -> if (isEn) {
+                                "Status refreshed: OS does not support Device Admin."
+                            } else {
+                                "รีเฟรชแล้ว: OS ไม่รองรับ Device Admin"
+                            }
+                        }
+                    },
+                )
+            }
+        } else {
+            FormSecondaryButton(
+                text = if (isEn) "Refresh Lock Status" else "รีเฟรชสถานะการล็อก",
+                icon = FormIcons.Reset,
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 46.dp,
+                fontSize = 14.5.sp,
+                iconSize = 18.dp,
+                onClick = {
+                    val updated = onRefreshLockTaskStatus()
+                    lockTaskNotice = when {
+                        updated.isActive -> if (isEn) {
+                            "Status refreshed: Kiosk screen lock is active."
+                        } else {
+                            "รีเฟรชแล้ว: ล็อกหน้าจอตู้ทำงานอยู่"
+                        }
+                        updated.availability == LockTaskAvailability.READY -> if (isEn) {
+                            "Status refreshed: Ready to lock (Device Owner granted)."
+                        } else {
+                            "รีเฟรชแล้ว: พร้อมล็อกหน้าจอ (ได้รับสิทธิ์ Device Owner แล้ว)"
+                        }
+                        updated.availability == LockTaskAvailability.NEEDS_DEVICE_OWNER -> if (isEn) {
+                            "Status refreshed: Needs Device Owner permission."
+                        } else {
+                            "รีเฟรชแล้ว: ยังไม่ได้รับสิทธิ์ Device Owner"
+                        }
+                        else -> if (isEn) {
+                            "Status refreshed: Not supported on this ROM."
+                        } else {
+                            "รีเฟรชแล้ว: เครื่องนี้ไม่รองรับการล็อกระดับระบบ"
+                        }
+                    }
+                },
+            )
+        }
+
+        lockTaskNotice?.let { notice ->
             Text(
-                text = LockTaskController.PROVISION_ADB_COMMAND,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
-                color = FormColors.CharcoalInk,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(FormColors.CreamSoft)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                text = notice,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (lockTaskStatus.availability == LockTaskAvailability.READY) {
+                    FormColors.SuccessGreen
+                } else {
+                    FormColors.InkSecondary
+                },
+            )
+        }
+
+        adbModalResult?.let { modalResult ->
+            DeviceOwnerAdbModal(
+                isEn = isEn,
+                result = modalResult,
+                onRefreshStatus = {
+                    val updated = onRefreshLockTaskStatus()
+                    if (updated.availability == LockTaskAvailability.READY) {
+                        adbModalResult = null
+                        lockTaskNotice = if (isEn) {
+                            "Device Owner detected and configured."
+                        } else {
+                            "ตรวจพบสิทธิ์ Device Owner และตั้งค่าเรียบร้อยแล้ว"
+                        }
+                    }
+                    updated
+                },
+                onDismiss = { adbModalResult = null },
             )
         }
 
@@ -408,7 +545,7 @@ internal fun AdminPortHandoffCard(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = if (isEn) "Android Freeze Watchdog" else "Watchdog มาตรฐาน Android",
+                text = if (isEn) "Freeze Auto-Recovery" else "กู้คืนอัตโนมัติเมื่อค้าง (Watchdog)",
                 fontSize = 14.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = FormColors.CharcoalInk,
@@ -428,9 +565,9 @@ internal fun AdminPortHandoffCard(
 
         val recoveryLabel = when (watchdogStatus.recoveryMode) {
             WatchdogRecoveryMode.DEVICE_OWNER_REBOOT ->
-                if (isEn) "Device Owner Reboot" else "รีบูตเครื่อง (Device Owner)"
+                if (isEn) "Auto Reboot" else "รีบูตเครื่องอัตโนมัติ"
             WatchdogRecoveryMode.PROCESS_RESTART ->
-                if (isEn) "App Restart + HOME" else "รีสตาร์ตแอป + HOME"
+                if (isEn) "Auto App Restart" else "รีสตาร์ตแอปอัตโนมัติ"
         }
         val kernelLabel = if (watchdogStatus.kernelWatchdogPresent) {
             if (isEn) "/dev/watchdog OK" else "พบ /dev/watchdog"
@@ -439,24 +576,24 @@ internal fun AdminPortHandoffCard(
         }
         val wdDetailText = when {
             isMaintenanceMode || !settings.hardwareWatchdogEnabled -> if (isEn) {
-                "Paused for maintenance · Recovery: $recoveryLabel · Kernel: $kernelLabel."
+                "Paused for maintenance · Recovery: $recoveryLabel · $kernelLabel"
             } else {
-                "พักการทำงานชั่วคราว (โหมดซ่อมบำรุง) · กู้คืน: $recoveryLabel · $kernelLabel"
+                "พักการทำงานชั่วคราว (โหมดซ่อมบำรุง) · วิธีแก้เมื่อค้าง: $recoveryLabel · $kernelLabel"
             }
             !watchdogStatus.isReleaseBuild -> if (isEn) {
-                "Debug build standby (never reboots during ADB) · Recovery: $recoveryLabel · $kernelLabel."
+                "Standby in Debug build (never reboots during ADB) · Recovery: $recoveryLabel · $kernelLabel"
             } else {
-                "โหมด Debug พักอัตโนมัติ (ไม่รบกวน ADB) · กู้คืน: $recoveryLabel · $kernelLabel"
+                "พักอัตโนมัติในโหมดทดสอบ (Debug) · วิธีแก้เมื่อค้าง: $recoveryLabel · $kernelLabel"
             }
             watchdogStatus.isArmed -> if (isEn) {
-                "UI ping every 5s (ok: ${watchdogStatus.feedCount}, freeze >30s) · $recoveryLabel · $kernelLabel."
+                "Health check every 5s (ok: ${watchdogStatus.feedCount}, recovers if frozen >30s) · $recoveryLabel · $kernelLabel"
             } else {
-                "เช็ก UI ทุก 5 วิ (ปกติ: ${watchdogStatus.feedCount}, ค้าง >30 วิ) · $recoveryLabel · $kernelLabel"
+                "ตรวจการทำงานทุก 5 วิ (ปกติ ${watchdogStatus.feedCount} ครั้ง, กู้คืนเมื่อค้าง >30 วิ) · $recoveryLabel · $kernelLabel"
             }
             else -> if (isEn) {
-                "Auto-paused in background · Recovery: $recoveryLabel · $kernelLabel."
+                "Auto-paused in background · Recovery: $recoveryLabel · $kernelLabel"
             } else {
-                "พักอัตโนมัติเมื่ออยู่เบื้องหลัง · กู้คืน: $recoveryLabel · $kernelLabel"
+                "พักอัตโนมัติเมื่อแอปอยู่เบื้องหลัง · วิธีแก้เมื่อค้าง: $recoveryLabel · $kernelLabel"
             }
         }
         Text(
@@ -685,6 +822,161 @@ internal fun AdminMcuRestartConfirmDialog(
                     modifier = Modifier.weight(1.3f),
                     minHeight = 56.dp,
                     onClick = onConfirmRestart,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceOwnerAdbModal(
+    isEn: Boolean,
+    result: DeviceOwnerProvisionResult,
+    onRefreshStatus: () -> LockTaskStatus,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var copied by remember { mutableStateOf(false) }
+    var refreshFeedback by remember { mutableStateOf<String?>(null) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        FormSurfaceCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            cornerRadius = 24.dp,
+            padding = PaddingValues(20.dp),
+            borderStroke = BorderStroke(2.dp, FormColors.CharcoalInk),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = FormIcons.Shield,
+                    contentDescription = null,
+                    tint = FormColors.CharcoalInk,
+                    modifier = Modifier.size(26.dp),
+                )
+                Text(
+                    text = if (isEn) "Provision Device Owner via ADB" else "ตั้งค่า Device Owner ผ่าน ADB",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FormColors.CharcoalInk,
+                )
+            }
+
+            val reasonText = when (result.outcome) {
+                DeviceOwnerProvisionOutcome.NO_ROOT -> if (isEn) {
+                    "Root access (su) is not available on this device, so the app cannot grant Device Owner directly. Connect ADB and run the command below once:"
+                } else {
+                    "เครื่องนี้ไม่มีสิทธิ์ Root (su) จึงไม่สามารถตั้งค่าจากในแอปได้โดยตรง กรุณาเชื่อมต่อ ADB แล้วรันคำสั่งด้านล่างครั้งเดียว:"
+                }
+                DeviceOwnerProvisionOutcome.REJECTED_BY_OS -> if (isEn) {
+                    "Root ran dpm, but Android rejected provisioning (usually due to existing accounts/users or another Device Owner). Remove accounts first or run via ADB:"
+                } else {
+                    "รันคำสั่งผ่าน Root แล้วแต่ Android ปฏิเสธ (มักเกิดจากมีบัญชีผู้ใช้ค้างในเครื่อง หรือมี Device Owner เดิมอยู่) กรุณาลบบัญชีออกก่อนแล้วรันคำสั่งด้านล่าง:"
+                }
+                DeviceOwnerProvisionOutcome.PROVISIONED -> ""
+            }
+            if (reasonText.isNotEmpty()) {
+                Text(
+                    text = reasonText,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                    color = FormColors.InkSecondary,
+                )
+            }
+
+            if (result.outcome == DeviceOwnerProvisionOutcome.REJECTED_BY_OS && result.detail.isNotBlank()) {
+                FormWarningBanner(text = result.detail)
+            }
+
+            Text(
+                text = LockTaskController.PROVISION_ADB_COMMAND,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = FormColors.CharcoalInk,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(FormColors.CreamSoft)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+
+            Text(
+                text = if (isEn) {
+                    "Note: Remove all accounts in Android Settings > Accounts before running this command. Once done, tap Refresh Status below."
+                } else {
+                    "หมายเหตุ: ต้องลบบัญชีทั้งหมดใน Settings > Accounts ออกก่อนรันคำสั่ง เมื่อรันเสร็จแล้วกด \"รีเฟรชสถานะ\" ด้านล่าง"
+                },
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                color = FormColors.InkMuted,
+            )
+
+            refreshFeedback?.let { feedback ->
+                Text(
+                    text = feedback,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = FormColors.Danger,
+                )
+            }
+
+            FormSecondaryButton(
+                text = when {
+                    copied && isEn -> "Copied ADB Command"
+                    copied -> "คัดลอกคำสั่งแล้ว"
+                    isEn -> "Copy Command"
+                    else -> "คัดลอกคำสั่ง"
+                },
+                icon = if (copied) FormIcons.Check else null,
+                modifier = Modifier.fillMaxWidth(),
+                minHeight = 48.dp,
+                fontSize = 15.sp,
+                iconSize = 18.dp,
+                onClick = {
+                    val cm = context.getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(
+                        ClipData.newPlainText("ADB Command", LockTaskController.PROVISION_ADB_COMMAND),
+                    )
+                    copied = true
+                },
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                FormSecondaryButton(
+                    text = if (isEn) "Close" else "ปิด",
+                    modifier = Modifier.weight(0.9f),
+                    minHeight = 54.dp,
+                    fontSize = 15.sp,
+                    onClick = onDismiss,
+                )
+                FormPrimaryButton(
+                    text = if (isEn) "Refresh Status" else "รีเฟรชสถานะ",
+                    icon = FormIcons.Reset,
+                    modifier = Modifier.weight(1.3f),
+                    minHeight = 54.dp,
+                    fontSize = 15.sp,
+                    iconSize = 20.dp,
+                    onClick = {
+                        val updated = onRefreshStatus()
+                        if (updated.availability != LockTaskAvailability.READY) {
+                            refreshFeedback = if (isEn) {
+                                "Still not provisioned as Device Owner yet."
+                            } else {
+                                "ยังไม่พบสิทธิ์ Device Owner — กรุณารันคำสั่ง ADB แล้วลองรีเฟรชอีกครั้ง"
+                            }
+                        }
+                    },
                 )
             }
         }

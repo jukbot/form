@@ -11,6 +11,24 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import app.form.MainActivity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+enum class DeviceOwnerProvisionOutcome {
+    /** Device Owner is active (either newly provisioned via root or already provisioned). */
+    PROVISIONED,
+
+    /** Root shell (`su 0`) is unavailable or denied on this device. */
+    NO_ROOT,
+
+    /** Root shell ran `dpm`, but Android rejected provisioning (e.g. existing accounts/users). */
+    REJECTED_BY_OS,
+}
+
+data class DeviceOwnerProvisionResult(
+    val outcome: DeviceOwnerProvisionOutcome,
+    val detail: String = "",
+)
 
 enum class LockTaskAvailability {
     /** OS/ROM lacks `android.software.device_admin` or `DevicePolicyManager`. */
@@ -52,8 +70,67 @@ data class LockTaskStatus(
  */
 object LockTaskController {
 
+    const val PROVISION_DPM_COMMAND =
+        "dpm set-device-owner app.form.kiosk/app.form.power.FormDeviceAdminReceiver"
+
     const val PROVISION_ADB_COMMAND =
-        "adb shell dpm set-device-owner app.form.kiosk/app.form.power.FormDeviceAdminReceiver"
+        "adb shell $PROVISION_DPM_COMMAND"
+
+    /**
+     * Attempts one-time Device Owner provisioning directly from the app on rooted boards (`su 0`).
+     * Returns [DeviceOwnerProvisionOutcome.NO_ROOT] when `su 0` is unavailable so the UI can show
+     * the manual ADB command modal instead, or [DeviceOwnerProvisionOutcome.REJECTED_BY_OS] when
+     * `dpm` ran as root but Android rejected it (e.g. existing accounts on device).
+     */
+    suspend fun provisionDeviceOwnerViaRoot(
+        context: Context? = null,
+        shell: ShellExecutor = KioskSystemController.DefaultSuShellExecutor,
+        isDeviceOwnerChecker: () -> Boolean = { context != null && probeStatus(context).isDeviceOwner },
+        lockTaskConfigurer: () -> Boolean = { context != null && configureLockTaskIfDeviceOwner(context) },
+    ): DeviceOwnerProvisionResult = withContext(Dispatchers.IO) {
+        if (runCatching { isDeviceOwnerChecker() }.getOrDefault(false)) {
+            try {
+                lockTaskConfigurer()
+            } catch (_: Throwable) {
+                // Best-effort policy refresh.
+            }
+            return@withContext DeviceOwnerProvisionResult(
+                outcome = DeviceOwnerProvisionOutcome.PROVISIONED,
+                detail = "Already Device Owner",
+            )
+        }
+
+        val (idOk, idOut) = runCatching { shell.run("id -u") }.getOrElse { false to (it.message ?: "") }
+        if (!idOk || idOut.trim() != "0") {
+            return@withContext DeviceOwnerProvisionResult(
+                outcome = DeviceOwnerProvisionOutcome.NO_ROOT,
+                detail = idOut.trim().take(160),
+            )
+        }
+
+        val (dpmOk, dpmOut) = runCatching { shell.run(PROVISION_DPM_COMMAND) }
+            .getOrElse { false to (it.message ?: "exec failed") }
+        val provisioned = runCatching { isDeviceOwnerChecker() }.getOrDefault(false)
+        if (provisioned) {
+            try {
+                lockTaskConfigurer()
+            } catch (_: Throwable) {
+                // Best-effort policy refresh.
+            }
+            DeviceOwnerProvisionResult(
+                outcome = DeviceOwnerProvisionOutcome.PROVISIONED,
+                detail = dpmOut.trim().take(160),
+            )
+        } else {
+            val detail = dpmOut.trim().ifEmpty {
+                if (dpmOk) "Device Owner status did not activate" else "dpm command failed"
+            }
+            DeviceOwnerProvisionResult(
+                outcome = DeviceOwnerProvisionOutcome.REJECTED_BY_OS,
+                detail = detail.take(240),
+            )
+        }
+    }
 
     internal fun evaluateStatus(
         hasDeviceAdminFeature: Boolean,

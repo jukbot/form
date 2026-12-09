@@ -72,6 +72,7 @@ fun AdminDeviceTab(
 
     LaunchedEffect(Unit) {
         controller.refreshDeviceProbe()
+        hostIntents.onRefreshLockTaskStatus().let {}
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -129,6 +130,8 @@ fun AdminDeviceTab(
             },
             onExitToAndroid = hostIntents.onExitToAndroid,
             onOpenAndroidSettings = hostIntents.onOpenAndroidSettings,
+            onRequestDeviceOwner = hostIntents.onRequestDeviceOwner,
+            onRefreshLockTaskStatus = hostIntents.onRefreshLockTaskStatus,
         )
 
         AdminScaleBiaCommandsCard(

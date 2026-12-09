@@ -337,6 +337,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onForcePowerTier = { tier, reason -> powerController.forceTier(tier, reason) },
                     onWakeDisplay = { reason -> powerController.onUserActivity(reason) },
+                    onRequestDeviceOwner = { provisionDeviceOwnerViaRoot() },
+                    onRefreshLockTaskStatus = { refreshLockTaskStatus() },
                 )
             }
 
@@ -491,6 +493,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        enableImmersiveKioskMode()
         isActivityActive = true
         container.boardWatchdog.setForegroundActive(true)
         syncLockTaskState()
@@ -504,6 +507,13 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         isActivityActive = false
         super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            enableImmersiveKioskMode()
+        }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -654,6 +664,18 @@ class MainActivity : ComponentActivity() {
         }.onFailure {
             openAndroidSettings()
         }
+    }
+
+    private suspend fun provisionDeviceOwnerViaRoot(): app.form.power.DeviceOwnerProvisionResult {
+        val result = LockTaskController.provisionDeviceOwnerViaRoot(this)
+        refreshLockTaskStatus()
+        return result
+    }
+
+    private fun refreshLockTaskStatus(): LockTaskStatus {
+        LockTaskController.configureLockTaskIfDeviceOwner(this)
+        syncLockTaskState()
+        return lockTaskStatusFlow.value
     }
 
     private fun syncLockTaskState(settings: AppSettings = container.settingsStore.load()) {
