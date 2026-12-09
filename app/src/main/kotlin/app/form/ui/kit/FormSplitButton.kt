@@ -1,5 +1,6 @@
 package app.form.ui.kit
 
+import android.os.SystemClock
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.PopupProperties
 import app.form.audio.LocalFormSound
 import app.form.theme.FormColors
 
@@ -92,6 +95,7 @@ fun FormSplitButton(
     val sound = LocalFormSound.current
     val reduceMotion = rememberReducedMotion()
     var menuExpanded by remember { mutableStateOf(false) }
+    var lastMenuDismissedAtMs by remember { mutableLongStateOf(0L) }
 
     val leadingInteractive = leadingEnabled && !loading
     val trailingInteractive = trailingEnabled && !loading
@@ -303,6 +307,9 @@ fun FormSplitButton(
                 SplitButtonDefaults.TrailingButton(
                     checked = menuExpanded,
                     onCheckedChange = { open ->
+                        if (open && SystemClock.uptimeMillis() - lastMenuDismissedAtMs < 250L) {
+                            return@TrailingButton
+                        }
                         sound.playButtonTap()
                         menuExpanded = open
                     },
@@ -338,8 +345,16 @@ fun FormSplitButton(
 
                 DropdownMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
+                    onDismissRequest = {
+                        menuExpanded = false
+                        lastMenuDismissedAtMs = SystemClock.uptimeMillis()
+                    },
                     offset = DpOffset(x = 0.dp, y = 6.dp),
+                    properties = PopupProperties(
+                        focusable = false,
+                        dismissOnBackPress = true,
+                        dismissOnClickOutside = true,
+                    ),
                     shape = RoundedCornerShape(20.dp),
                     containerColor = FormColors.SurfaceWhite,
                     tonalElevation = 0.dp,

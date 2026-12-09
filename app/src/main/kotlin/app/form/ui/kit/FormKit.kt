@@ -101,6 +101,7 @@ fun FormPrimaryButton(
     fontSize: TextUnit = 23.sp,
     iconSize: Dp = 30.dp,
     iconGap: Dp = 10.dp,
+    fullWidth: Boolean = true,
 ) {
     val sound = LocalFormSound.current
     val reduceMotion = rememberReducedMotion()
@@ -140,7 +141,7 @@ fun FormPrimaryButton(
         enabled = interactive,
         interactionSource = interactionSource,
         modifier = shadowModifier
-            .fillMaxWidth()
+            .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
             .height(minHeight),
         shape = shape,
         border = BorderStroke(
@@ -154,7 +155,11 @@ fun FormPrimaryButton(
             disabledContentColor = if (loading) FormColors.CharcoalInk else FormColors.InkMuted,
         ),
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+        contentPadding = when {
+            text.isEmpty() -> PaddingValues(0.dp)
+            !fullWidth -> PaddingValues(horizontal = 18.dp, vertical = 6.dp)
+            else -> PaddingValues(horizontal = 24.dp, vertical = 8.dp)
+        },
     ) {
         if (loading) {
             FormCircularWavyProgress(
@@ -164,20 +169,28 @@ fun FormPrimaryButton(
                 color = FormColors.CharcoalInk,
                 trackColor = FormColors.YellowBorder,
             )
-            Spacer(Modifier.width(iconGap))
+            if (text.isNotEmpty()) {
+                Spacer(Modifier.width(iconGap))
+            }
         } else if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize))
-            Spacer(Modifier.width(iconGap))
+            if (text.isNotEmpty()) {
+                Spacer(Modifier.width(iconGap))
+            }
         }
-        Text(
-            text = text,
-            fontSize = fontSize,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (text.isNotEmpty()) {
+            Text(
+                text = text,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (!loading && trailingIcon != null) {
-            Spacer(Modifier.width(iconGap))
+            if (text.isNotEmpty()) {
+                Spacer(Modifier.width(iconGap))
+            }
             Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(iconSize))
         }
     }
@@ -189,6 +202,7 @@ fun FormSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
+    trailingIcon: ImageVector? = null,
     enabled: Boolean = true,
     dashedBorder: Boolean = false,
     darkArmed: Boolean = false,
@@ -251,6 +265,10 @@ fun FormSecondaryButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (trailingIcon != null) {
+            Spacer(Modifier.width(iconGap))
+            Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(iconSize))
+        }
     }
 }
 

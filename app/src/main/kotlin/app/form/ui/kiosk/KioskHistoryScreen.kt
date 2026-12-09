@@ -58,6 +58,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -333,10 +335,10 @@ fun KioskHistoryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .clip(RoundedCornerShape(16.dp))
+                        .height(68.dp)
+                        .clip(RoundedCornerShape(22.dp))
                         .background(FormColors.DangerSoft)
-                        .border(2.dp, FormColors.Danger, RoundedCornerShape(16.dp))
+                        .border(2.dp, FormColors.Danger, RoundedCornerShape(22.dp))
                         .clickable(enabled = !isDeleting) {
                             sound.playButtonTap()
                             showDeleteConfirm = true
@@ -349,12 +351,12 @@ fun KioskHistoryScreen(
                         FormIcons.Delete,
                         contentDescription = null,
                         tint = FormColors.Danger,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                     Spacer(Modifier.size(8.dp))
                     Text(
                         text = if (isEn) "Delete all my data (PDPA)" else "ลบข้อมูลทั้งหมดของฉัน (PDPA)",
-                        fontSize = 16.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = FormColors.Danger,
                     )
@@ -428,7 +430,7 @@ private fun HistorySelectedScanBar(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         color = FormColors.SurfaceWhite,
-        border = BorderStroke(2.5.dp, FormColors.CharcoalInk),
+        border = BorderStroke(1.5.dp, FormColors.YellowBorder),
     ) {
         Row(
             modifier = Modifier
@@ -478,12 +480,17 @@ private fun HistorySelectedScanBar(
                 )
             }
 
+            val detailDesc = if (isEn) "Details" else "ดูเชิงลึก"
             FormPrimaryButton(
-                text = if (isEn) "Details" else "ดูเชิงลึก",
+                text = "",
                 onClick = onOpenDetail,
                 icon = FormIcons.Insights,
-                minHeight = 58.dp,
-                modifier = Modifier.width(154.dp),
+                iconSize = 28.dp,
+                minHeight = 56.dp,
+                cornerRadius = 18.dp,
+                modifier = Modifier
+                    .width(60.dp)
+                    .semantics { contentDescription = detailDesc },
             )
         }
     }

@@ -164,50 +164,34 @@ fun KioskDetailScreen(
         if (historyNav != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isEn) {
-                            formatKioskShortDate(scan.measuredAtEpochMs, isEn = true)
-                        } else {
-                            "ผลวันที่ ${formatKioskShortDate(scan.measuredAtEpochMs, isEn = false)}"
-                        },
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = FormColors.CharcoalInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(FormColors.CharcoalInk)
-                            .padding(horizontal = 10.dp, vertical = 3.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Icon(FormIcons.History, contentDescription = null, tint = FormColors.YellowPrimary, modifier = Modifier.size(14.dp))
-                        Text(
-                            text = if (isEn) "History" else "ผลย้อนหลัง",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FormColors.SurfaceWhite,
-                        )
-                    }
-                    Text(
-                        text = comparisonScan?.let { prev ->
-                            val prevDate = formatKioskShortDate(prev.measuredAtEpochMs, isEn)
-                            if (isEn) "vs $prevDate" else "เทียบกับ $prevDate"
-                        } ?: if (isEn) "First recorded day" else "ครั้งแรกที่วัด",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = FormColors.InkSecondary,
-                    )
-                }
+                FormPrimaryButton(
+                    text = if (isEn) "Back" else "ย้อนกลับ",
+                    onClick = onBack,
+                    icon = FormIcons.ArrowBack,
+                    minHeight = 52.dp,
+                    cornerRadius = 18.dp,
+                    fontSize = 18.sp,
+                    iconSize = 22.dp,
+                    iconGap = 8.dp,
+                    fullWidth = false,
+                )
+                Text(
+                    text = if (isEn) {
+                        formatKioskShortDate(scan.measuredAtEpochMs, isEn = true)
+                    } else {
+                        "ผลวันที่ ${formatKioskShortDate(scan.measuredAtEpochMs, isEn = false)}"
+                    },
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FormColors.CharcoalInk,
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
         } else {
             Row(
@@ -293,7 +277,7 @@ fun KioskDetailScreen(
         if (historyNav != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FormSecondaryButton(
@@ -308,13 +292,6 @@ fun KioskDetailScreen(
                     modifier = Modifier.weight(1f),
                     minHeight = 68.dp,
                 )
-                FormPrimaryButton(
-                    text = if (isEn) "History" else "ผลย้อนหลัง",
-                    onClick = onBack,
-                    icon = FormIcons.History,
-                    modifier = Modifier.weight(1f),
-                    minHeight = 68.dp,
-                )
                 FormSecondaryButton(
                     text = if (isEn) {
                         historyNav.newerDateLabel?.let { "Newer · $it" } ?: "Newer"
@@ -323,6 +300,7 @@ fun KioskDetailScreen(
                     },
                     onClick = { historyNav.onOpenNewer?.invoke() },
                     enabled = historyNav.onOpenNewer != null,
+                    trailingIcon = FormIcons.ArrowForward,
                     modifier = Modifier.weight(1f),
                     minHeight = 68.dp,
                 )
